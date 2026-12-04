@@ -1386,12 +1386,30 @@ final class AppModel {
         perform(machine.requestQuery(at: Date()))
     }
 
+    @ObservationIgnored private var displayQueue: Task<Void, Never>?
+    @ObservationIgnored private var displayRequests = 0
+
+    /// Tuneshine pushes and clears go one at a time, in order, and one replaced by a newer request before it
+    /// started is dropped. Sent side by side, the first could land last: KCRW sends a song's title with the show's
+    /// picture and its own cover a moment later, and the device was still fetching the show's picture when the
+    /// cover arrived, so it ended up showing the picture.
+    private func enqueueDisplay(_ work: @escaping @MainActor () async -> Void) {
+        displayRequests += 1
+        let request = displayRequests
+        let previous = displayQueue
+        displayQueue = Task { @MainActor [weak self] in
+            await previous?.value
+            guard let self, request == displayRequests else { return }
+            await work()
+        }
+    }
+
     /// Remove whatever Thuner put on the Tuneshine (for when it's stuck), like the "Clear Tuneshine" shortcut.
     func clearDisplay(attempt: Int = 1) {
         clearRetry = nil
         machine.displayCleared()
         let display = display
-        Task {
+        enqueueDisplay { [self] in
             do {
                 try await display.showIdle()
                 saveConfirmedDisplay(nil)
@@ -2538,7 +2556,7 @@ final class AppModel {
         lastHeartbeat = Date()
         peers.send(.push, defersTo: deferTo, nowPlaying: track)
         let display = display
-        Task {
+        enqueueDisplay { [self] in
             do {
                 try await display.show(track)
                 saveConfirmedDisplay(track)
