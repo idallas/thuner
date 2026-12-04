@@ -321,11 +321,13 @@ struct SettingsView: View {
                             Text("Sources appear here once something has played.").foregroundStyle(.secondary)
                         }
                         SourceSwitchList(rows: rows, switches: model.scrobbleSources,
-                                         set: { model.setScrobbleSource($0, on: $1) })
+                                         set: { model.setScrobbleSource($0, on: $1) },
+                                         routes: model.scrobbleRoutes, services: model.scrobbleServiceChoices,
+                                         setRoute: { model.setScrobbleRoute($0, to: $1) })
                     } header: {
                         Text("Scrobble from")
                     } footer: {
-                        Text("Everything ThUNER has seen play: apps, websites, Shazam here, other Macs' records. A new source scrobbles until it's switched off. AirPlay senders follow the AirPlay switch until given their own; switching AirPlay resets them. The Scrobble button in the panel switches whichever source is playing, and remembers it; with nothing playing it pauses everything.")
+                        Text("Everything ThUNER has seen play: apps, websites, Shazam here, other Macs' records. A new source scrobbles until it's switched off, to every service unless its menu says where (radio to one account, say). AirPlay senders follow the AirPlay switch until given their own; switching AirPlay resets them. The Scrobble button in the panel switches whichever source is playing, and remembers it; with nothing playing it pauses everything.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
 

@@ -80,6 +80,31 @@ final class AppModel {
             }
         }
     }
+    /// Where each source's scrobbles go, when not to every service (Settings → Scrobbling → Scrobble from).
+    /// Remembered: `scrobbleRoutes` in UserDefaults, source → service ids.
+    var scrobbleRoutes = SourceRoutes() {
+        didSet { if scrobbleRoutes != oldValue { save(scrobbleRoutes.plist, "scrobbleRoutes") } }
+    }
+
+    func setScrobbleRoute(_ source: String, to services: Set<String>?) {
+        scrobbleRoutes.set(source, to: services)
+        let where_ = services.map { ids in scrobbleServiceChoices.filter { ids.contains($0.id) }.map(\.name) }
+        note("Scrobbles from \(source) go to \(where_.map { $0.isEmpty ? "no service" : $0.joined(separator: ", ") } ?? "every service")")
+    }
+
+    /// The services a source can be sent to, for Settings: Last.fm when connected, then the ListenBrainz-style ones.
+    var scrobbleServiceChoices: [(id: String, name: String)] {
+        var choices: [(id: String, name: String)] = []
+        if lastFMUser != nil { choices.append(("lastfm", "Last.fm")) }
+        for config in listenBrainzConfigs where config.enabled { choices.append((config.id.uuidString, config.name)) }
+        return choices
+    }
+
+    /// Of these services, the ones a source's plays go to.
+    private func routed(_ services: [any ScrobbleService], for source: String?) -> [any ScrobbleService] {
+        scrobbleRoutes.filter(services, for: source, id: { $0.id })
+    }
+
     /// The source of what's playing (or shown from the other Mac), as the Scrobble button and the history name it.
     var currentScrobbleSource: String? {
         if peerHasControl, let remote { return remote.host }
@@ -124,10 +149,11 @@ final class AppModel {
             catchUpScrobbling()
         }
     }
-    /// The rows Settings lists: every source seen in the history, plus any switched on or off by hand, with
+    /// The rows Settings lists: every source seen in the history, plus any switched on or off or sent somewhere by hand, with
     /// AirPlay senders under their group.
     var scrobbleSourceRows: [SourceSwitches.Row] {
-        SourceSwitches.rows(for: Set(history.entries.map(\.sourceName)).union(scrobbleSources.off).union(scrobbleSources.on))
+        SourceSwitches.rows(for: Set(history.entries.map(\.sourceName)).union(scrobbleSources.off).union(scrobbleSources.on)
+            .union(scrobbleRoutes.routes.keys))
     }
 
     // MARK: Notifications
@@ -1128,6 +1154,7 @@ final class AppModel {
         if let off = d.stringArray(forKey: "notificationSourcesOff") {
             notificationSources = SourceSwitches(off: Set(off), on: Set(d.stringArray(forKey: "notificationSourcesOn") ?? []))
         }
+        scrobbleRoutes = SourceRoutes(plist: d.dictionary(forKey: "scrobbleRoutes") as? [String: [String]] ?? [:])
         scrobbleSources = SourceSwitches(off: Set(d.stringArray(forKey: "scrobbleSourcesOff") ?? []),
                                          on: Set(d.stringArray(forKey: "scrobbleSourcesOn") ?? []))
         // Copies set up before the tour existed have settings already; don't greet them.
@@ -2265,7 +2292,8 @@ final class AppModel {
         // A source switched off: in the history, nothing to the services, and the other Macs don't relay it
         // either (that's what "never scrobble KCRW" means). Kept as missed, so switching the source on mid-track
         // still sends this one.
-        if let source = scrobbleSource(of: action), !scrobbleSources.allows(source) {
+        let source = scrobbleSource(of: action)
+        if let source, !scrobbleSources.allows(source) {
             if case .scrobble(let track, let startedAt) = action {
                 missedScrobble = action
                 note("Not scrobbling \(track.displayName): \(source) is switched off")
@@ -2285,7 +2313,7 @@ final class AppModel {
                 try? await Task.sleep(for: .seconds(10))
                 guard let play = scrobbles.play, play.track.isSameSong(as: track),
                       activePlayer != nil || machine.state == .playing else { return }
-                for service in await activeScrobbleServices() {
+                for service in routed(await activeScrobbleServices(), for: source) {
                     do {
                         try await service.updateNowPlaying(track)
                     } catch {
@@ -2296,7 +2324,7 @@ final class AppModel {
             }
         case .scrobble(let track, let startedAt):
             Task {
-                let has = await scrobble(track, startedAt: startedAt, to: await activeScrobbleServices())
+                let has = await scrobble(track, startedAt: startedAt, to: routed(await activeScrobbleServices(), for: source))
                 announceScrobble(track, startedAt: startedAt, to: has)
             }
         }
@@ -2374,7 +2402,7 @@ final class AppModel {
         }
         Task {
             var missing: [any ScrobbleService] = []
-            for service in await activeScrobbleServices() {
+            for service in routed(await activeScrobbleServices(), for: host) {
                 if let destination = await service.destination, destinations.contains(destination) { continue }
                 missing.append(service)
             }
