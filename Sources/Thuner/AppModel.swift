@@ -593,6 +593,21 @@ final class AppModel {
     /// open (for a website, its browser).
     /// A paused one counts only while ThUNER isn't showing something else (the record on the Mac this one defers to, say).
     private(set) var controllablePlayer: PlayerMonitor.Snapshot?
+    /// The controls the app macOS says is playing takes (KCRW over AirPlay: pause, no skipping); nil if it didn't say.
+    private(set) var nowPlayingCommands: Set<String>?
+
+    /// Whether the player the controls act on takes this command. Apple Music, Spotify and websites take them all;
+    /// an app read through macOS's Now Playing takes what it says it does.
+    func canSend(_ command: PlayerControl.Command) -> Bool {
+        guard let player = controllablePlayer else { return false }
+        guard player.source == .nowPlaying, let commands = nowPlayingCommands else { return true }
+        return switch command {
+        case .playPause: commands.contains("playpause") || commands.contains(player.isPlaying ? "pause" : "play")
+        case .next: commands.contains("next")
+        case .previous: commands.contains("previous")
+        }
+    }
+
     /// Shown for a while when a control couldn't be used (ThUNER not allowed to control the app, say).
     private(set) var playbackProblem: String?
     @ObservationIgnored private var playbackProblemTask: Task<Void, Never>?
@@ -619,6 +634,14 @@ final class AppModel {
             return text
         }
         let name = player.name
+        guard canSend(command) else {
+            let text = switch command {
+            case .playPause: "\(name) can't be \(player.isPlaying ? "paused" : "played") from here"
+            case .next, .previous: "\(name) can't skip tracks"
+            }
+            showPlaybackProblem(text)
+            return text
+        }
         switch await PlayerControl.send(command, to: player) {
         case .done:
             playbackProblem = nil
@@ -1332,7 +1355,12 @@ final class AppModel {
             return self?.localArtworkURL(name)
         }
         players.start()
-        nowPlaying.onReport = { [weak self] report in self?.players.receivedNowPlaying(report) }
+        nowPlaying.onReport = { [weak self] report in
+            guard let self else { return }
+            let commands = report.commands.map(Set.init)
+            if commands != nowPlayingCommands { nowPlayingCommands = commands }
+            players.receivedNowPlaying(report)
+        }
         PlayerControl.remote = { [weak self] command in self?.nowPlaying.send(command) ?? false }
         if useNowPlaying { nowPlaying.start() }
 

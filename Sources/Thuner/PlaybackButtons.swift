@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Previous, play/pause and next for Apple Music, Spotify or a website, on a translucent pill over a cover. Shown on hover,
-/// and only when there's a player to control (`AppModel.controllablePlayer`).
+/// and only when there's a player to control (`AppModel.controllablePlayer`). Only the buttons the player takes
+/// (`AppModel.canSend`): KCRW over AirPlay can be paused but not skipped.
 struct PlaybackButtons: View {
     let model: AppModel
     /// Icon size; the pill grows with it.
@@ -9,10 +10,19 @@ struct PlaybackButtons: View {
 
     var body: some View {
         let paused = !(model.controllablePlayer?.isPlaying ?? false)
+        let previous = model.canSend(.previous), playPause = model.canSend(.playPause), next = model.canSend(.next)
+        if previous || playPause || next {
+            pill(previous: previous, playPause: playPause, next: next, paused: paused)
+        }
+    }
+
+    private func pill(previous: Bool, playPause: Bool, next: Bool, paused: Bool) -> some View {
         HStack(spacing: size * 0.9) {
-            button("backward.fill", help: "Previous track") { model.playback(.previous) }
-            button(paused ? "play.fill" : "pause.fill", help: paused ? "Play" : "Pause", scale: 1.25) { model.playback(.playPause) }
-            button("forward.fill", help: "Next track") { model.playback(.next) }
+            if previous { button("backward.fill", help: "Previous track") { model.playback(.previous) } }
+            if playPause {
+                button(paused ? "play.fill" : "pause.fill", help: paused ? "Play" : "Pause", scale: 1.25) { model.playback(.playPause) }
+            }
+            if next { button("forward.fill", help: "Next track") { model.playback(.next) } }
         }
         .padding(.horizontal, size * 0.8)
         .padding(.vertical, size * 0.45)

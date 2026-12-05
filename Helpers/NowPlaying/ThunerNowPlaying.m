@@ -4,7 +4,7 @@
 // Since macOS 15.4, MediaRemote only answers Apple-signed processes, so ThUNER doesn't load this itself. It runs
 // Apple's /usr/bin/perl and has perl load this library and call ThunerNowPlayingMain (see NowPlayingHelper.swift).
 // The helper prints one JSON object per line on stdout whenever what's playing changes, takes commands on stdin
-// ("playpause", "next", "previous"), and exits when stdin closes (ThUNER quit).
+// ("playpause", "next", "previous"), says which of those the playing app takes ("commands"), and exits when stdin closes (ThUNER quit).
 //
 // Built by Scripts/build-app.sh into Contents/Frameworks/libThunerNowPlaying.dylib.
 
@@ -20,6 +20,10 @@ typedef NSString *(*MRClientString)(id);
 typedef void (*MRGetIsPlaying)(dispatch_queue_t, void (^)(Boolean));
 typedef void (*MRRegister)(dispatch_queue_t);
 typedef Boolean (*MRSendCommand)(int, NSDictionary *);
+typedef void *(*MRGetLocalOrigin)(void);
+typedef void (*MRGetSupportedCommands)(void *, dispatch_queue_t, void (^)(NSArray *));
+typedef int (*MRCommandInfoGetCommand)(id);
+typedef Boolean (*MRCommandInfoGetEnabled)(id);
 
 static MRGetInfo getInfo;
 static MRGetPID getPID;
@@ -27,6 +31,13 @@ static MRGetIsPlaying getIsPlaying;
 static MRGetClient getClient;
 static MRClientString clientName, clientBundleID, clientParentBundleID;
 static MRSendCommand sendCommand;
+static MRGetLocalOrigin getLocalOrigin;
+static MRGetSupportedCommands getSupportedCommands;
+static MRCommandInfoGetCommand commandInfoCommand;
+static MRCommandInfoGetEnabled commandInfoEnabled;
+/// What the playing app last said it takes (nil: it didn't say), and whether it was playing.
+static NSArray<NSString *> *lastCommands;
+static Boolean lastPlaying;
 static NSString *lastLine;
 static NSString *lastArtworkKey;
 static NSData *lastArtworkSeen, *lastArtworkSent;
@@ -54,7 +65,34 @@ static NSDictionary *describeClient(id client) {
     return who.count ? who : nil;
 }
 
-static void report(int pid, Boolean playing, NSDictionary *info, id client);
+static void report(int pid, Boolean playing, NSDictionary *info, id client, NSArray<NSString *> *commands);
+
+// MRMediaRemoteCommand numbers for the controls ThUNER has.
+static NSString *commandName(int code) {
+    switch (code) {
+    case 0: return @"play";
+    case 1: return @"pause";
+    case 2: return @"playpause";
+    case 4: return @"next";
+    case 5: return @"previous";
+    default: return nil;
+    }
+}
+
+/// The controls the playing app takes, as switched on (KCRW over AirPlay: play and pause, no skipping). Nil if
+/// macOS doesn't say.
+static void fetchCommands(void (^done)(NSArray<NSString *> *)) {
+    if (!getLocalOrigin || !getSupportedCommands || !commandInfoCommand || !commandInfoEnabled) { done(nil); return; }
+    getSupportedCommands(getLocalOrigin(), dispatch_get_main_queue(), ^(NSArray *infos) {
+        if (![infos isKindOfClass:NSArray.class]) { done(nil); return; }
+        NSMutableSet<NSString *> *names = [NSMutableSet set];
+        for (id info in infos) {
+            NSString *name = commandName(commandInfoCommand(info));
+            if (name && commandInfoEnabled(info)) [names addObject:name];
+        }
+        done([names.allObjects sortedArrayUsingSelector:@selector(compare:)]);
+    });
+}
 
 static void fetch(void) {
     fetchPending = NO;
@@ -63,16 +101,21 @@ static void fetch(void) {
     getPID(dispatch_get_main_queue(), ^(int pid) {
         getIsPlaying(dispatch_get_main_queue(), ^(Boolean playing) {
             getInfo(dispatch_get_main_queue(), ^(NSDictionary *info) {
-                if (getClient) getClient(dispatch_get_main_queue(), ^(id client) { report(pid, playing, info, client); });
-                else report(pid, playing, info, nil);
+                fetchCommands(^(NSArray<NSString *> *commands) {
+                    if (getClient) getClient(dispatch_get_main_queue(), ^(id client) { report(pid, playing, info, client, commands); });
+                    else report(pid, playing, info, nil, commands);
+                });
             });
         });
     });
 }
 
-static void report(int pid, Boolean playing, NSDictionary *info, id client) {
+static void report(int pid, Boolean playing, NSDictionary *info, id client, NSArray<NSString *> *commands) {
+    lastCommands = commands;
+    lastPlaying = playing;
     NSMutableDictionary *report = [NSMutableDictionary dictionary];
     report[@"playing"] = playing ? @YES : @NO;
+    if (commands) report[@"commands"] = commands;
     if (pid > 0) report[@"pid"] = @(pid);
     if (describeClient(client)) report[@"client"] = describeClient(client);
     NSString *(^string)(NSString *) = ^NSString *(NSString *key) {
@@ -144,10 +187,15 @@ static void scheduleFetch(double delay) {
 }
 
 static void handleCommand(NSString *command) {
-    // MRMediaRemoteCommand: 2 toggle play/pause, 4 next, 5 previous.
+    // MRMediaRemoteCommand: 0 play, 1 pause, 2 toggle play/pause, 4 next, 5 previous.
     int code = [command isEqualToString:@"playpause"] ? 2 : [command isEqualToString:@"next"] ? 4
         : [command isEqualToString:@"previous"] ? 5 : -1;
     if (code < 0) return;
+    // An app that takes play and pause but not the toggle gets the one it takes.
+    if (code == 2 && lastCommands && ![lastCommands containsObject:@"playpause"]) {
+        if (lastPlaying && [lastCommands containsObject:@"pause"]) code = 1;
+        else if (!lastPlaying && [lastCommands containsObject:@"play"]) code = 0;
+    }
     Boolean ok = sendCommand(code, nil);
     emit(@{@"command": command, @"ok": ok ? @YES : @NO});
 }
@@ -165,6 +213,11 @@ void ThunerNowPlayingMain(void *interpreter, void *cv) {
     clientName = mr ? (MRClientString)dlsym(mr, "MRNowPlayingClientGetDisplayName") : NULL;
     clientBundleID = mr ? (MRClientString)dlsym(mr, "MRNowPlayingClientGetBundleIdentifier") : NULL;
     clientParentBundleID = mr ? (MRClientString)dlsym(mr, "MRNowPlayingClientGetParentAppBundleIdentifier") : NULL;
+    // Optional too: without them every control is offered.
+    getLocalOrigin = mr ? (MRGetLocalOrigin)dlsym(mr, "MRMediaRemoteGetLocalOrigin") : NULL;
+    getSupportedCommands = mr ? (MRGetSupportedCommands)dlsym(mr, "MRMediaRemoteGetSupportedCommandsForOrigin") : NULL;
+    commandInfoCommand = mr ? (MRCommandInfoGetCommand)dlsym(mr, "MRMediaRemoteCommandInfoGetCommand") : NULL;
+    commandInfoEnabled = mr ? (MRCommandInfoGetEnabled)dlsym(mr, "MRMediaRemoteCommandInfoGetEnabled") : NULL;
     MRRegister registerForNotifications = mr ? (MRRegister)dlsym(mr, "MRMediaRemoteRegisterForNowPlayingNotifications") : NULL;
     if (!getInfo || !getPID || !getIsPlaying || !sendCommand || !registerForNotifications) {
         emit(@{@"error": @"MediaRemote isn't available"});
@@ -174,7 +227,8 @@ void ThunerNowPlayingMain(void *interpreter, void *cv) {
     registerForNotifications(dispatch_get_main_queue());
     for (NSString *name in @[@"kMRMediaRemoteNowPlayingInfoDidChangeNotification",
                              @"kMRMediaRemoteNowPlayingApplicationIsPlayingDidChangeNotification",
-                             @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification"]) {
+                             @"kMRMediaRemoteNowPlayingApplicationDidChangeNotification",
+                             @"kMRMediaRemoteSupportedCommandsDidChangeNotification"]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(NSNotification *note) { scheduleFetch(0.25); }];
     }
