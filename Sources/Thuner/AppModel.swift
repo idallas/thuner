@@ -210,7 +210,8 @@ final class AppModel {
     }
     /// The shown track changed to a new song: tell the user, if notifications are on for its source.
     private func notifyIfNewSong(_ track: Track, after previous: Track?) {
-        guard notifyTrackChanges, TrackNotifications.isNewSong(from: previous, to: track), let source = shownSource else { return }
+        guard notifyTrackChanges, activePlayer?.notMusic != true,
+              TrackNotifications.isNewSong(from: previous, to: track), let source = shownSource else { return }
         guard notificationSources.allows(source.name) else { return }
         notifier.notify(track, content: TrackNotifications.content(for: track, source: source.kind, sourceName: source.name))
     }
@@ -1909,7 +1910,7 @@ final class AppModel {
         // to it doesn't race it to the display while it's still identifying.
         if machine.state != .idle || activePlayer != nil, now.timeIntervalSince(lastHeartbeat) > 30 {
             lastHeartbeat = now
-            peers.send(.active, defersTo: deferTo, nowPlaying: activePlayer?.track ?? machine.current?.track)
+            peers.send(.active, defersTo: deferTo, nowPlaying: activePlayer.map(sharedTrack) ?? machine.current?.track)
         }
         deferralChanged()
 
@@ -1940,7 +1941,9 @@ final class AppModel {
         }
 
         let confirmed: MatchObservation?
-        if let player = activePlayer {
+        if let player = activePlayer, player.notMusic {
+            confirmed = nil
+        } else if let player = activePlayer {
             // Spotify reports its position; for Music, count the track as starting when the notification came.
             confirmed = MatchObservation(track: player.track, offset: player.position ?? 0, observedAt: player.receivedAt)
         } else {
@@ -1948,7 +1951,8 @@ final class AppModel {
         }
         let scrobbleActions = scrobbles.update(
             confirmed: confirmed,
-            audible: activePlayer != nil || machine.state != .idle, at: now)
+            // A talk show ends the last song's play rather than letting it run on.
+            audible: (activePlayer != nil && activePlayer?.notMusic != true) || machine.state != .idle, at: now)
         for action in scrobbleActions {
             if case .nowPlaying(let track) = action, let play = scrobbles.play {
                 let source: PlayHistory.Source = switch activePlayer?.source {
@@ -1967,6 +1971,11 @@ final class AppModel {
             lastFlushAttempt = now
             Task { await flushScrobbles() }
         }
+    }
+
+    /// What to tell the other Macs is playing: they put it in their history, so not a talk show.
+    private func sharedTrack(_ player: PlayerMonitor.Snapshot) -> Track? {
+        player.notMusic ? nil : player.track
     }
 
     private func isPlayingHere(_ track: Track) -> Bool {
@@ -2612,7 +2621,8 @@ final class AppModel {
         clearRetry = nil
         note("Showing \(track.displayName)")
         lastHeartbeat = Date()
-        peers.send(.push, defersTo: deferTo, nowPlaying: track)
+        peers.send(.push, defersTo: deferTo,
+                   nowPlaying: activePlayer.map { $0.notMusic && $0.track.isSameSong(as: track) } == true ? nil : track)
         let display = display
         enqueueDisplay { [self] in
             do {

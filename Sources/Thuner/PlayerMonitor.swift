@@ -35,6 +35,9 @@ final class PlayerMonitor {
         var appBundleID: String?
         /// The cover is the player's own (not from a catalogue), so a newer one from the player replaces it.
         var artworkFromPlayer = false
+        /// Not a song (a talk show over AirPlay): shown with its cover, but not scrobbled, kept in the history or
+        /// announced.
+        var notMusic = false
 
         /// What to call it: the app, or the website.
         var name: String { site ?? source.rawValue }
@@ -217,7 +220,8 @@ final class PlayerMonitor {
             t.appleMusicID = previous.track.appleMusicID
             t.duration = t.duration ?? previous.track.duration
             var snapshot = Snapshot(source: source, track: t, isPlaying: playing, position: position, receivedAt: receivedAt, site: site,
-                                    browser: browser, appBundleID: appBundleID, artworkFromPlayer: previous.artworkFromPlayer)
+                                    browser: browser, appBundleID: appBundleID, artworkFromPlayer: previous.artworkFromPlayer,
+                                    notMusic: previous.notMusic)
             // The player's cover caught up with the track (it was still the last track's when the title changed).
             guard newPlayerArtwork, previous.artworkFromPlayer, let playerArtwork else {
                 emit(snapshot)
@@ -252,11 +256,15 @@ final class PlayerMonitor {
                 }
             }
             // Browsers also report videos, talks and trailers through Now Playing (the "artist" is the channel): from
-            // a browser or AirPlay (a phone's podcast or video), only follow what looks like music, a track with an
-            // album or one Apple's catalogue knows. Music apps (VOX, VLC with an artist) count whatever they play.
-            if source == .nowPlaying,
+            // a browser, only follow what looks like music, a track with an album or one Apple's catalogue knows.
+            // Over AirPlay the same goes for scrobbling, but it's still shown (a radio station's talk show, with the
+            // station's cover). Music apps (VOX, VLC with an artist) count whatever they play.
+            let looksLikeMusic = track.album != nil || found.appleMusicID != nil
+            let notMusic = source == .nowPlaying && appBundleID == Self.airPlayBundleID && !looksLikeMusic
+            if notMusic { log.notice("\(site ?? source.rawValue): \(track.displayName) doesn't look like music; showing it, not scrobbling it") }
+            if source == .nowPlaying, !notMusic,
                appBundleID.map { WebScrobblerEvent.Browser.allBundleIDs.contains($0) || $0 == Self.airPlayBundleID } ?? true,
-               track.album == nil, found.appleMusicID == nil {
+               !looksLikeMusic {
                 log.notice("\(site ?? source.rawValue): \(track.displayName) doesn't look like music; ignoring it")
                 if let current = latest[source], current.isPlaying {
                     var stopped = current
@@ -279,7 +287,7 @@ final class PlayerMonitor {
             t.appleMusicID = found.appleMusicID
             if t.duration == nil { t.duration = found.duration }
             emit(Snapshot(source: source, track: t, isPlaying: playing, position: position, receivedAt: receivedAt, site: site, browser: browser,
-                          appBundleID: appBundleID, artworkFromPlayer: fromPlayer))
+                          appBundleID: appBundleID, artworkFromPlayer: fromPlayer, notMusic: notMusic))
         }
     }
 
