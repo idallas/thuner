@@ -169,6 +169,11 @@ struct FloatingCoverView: View {
     /// App Transport Security blocks plain-http image loads, and the Tuneshine-friendly URLs are http.
     /// Every artwork CDN we use also serves https.
     static func secure(_ url: URL) -> URL {
+        // ThUNER's own covers (LocalArtwork, served at this Mac's address for the Tuneshine and other Macs): the
+        // file itself, so the panel doesn't depend on the network (macOS can refuse ThUNER the local network for a
+        // while, after an update, and the cover then didn't change while the Tuneshine's did).
+        if url.scheme == "http", url.pathComponents.count == 3, url.pathComponents[1] == "artwork",
+           let file = LocalArtwork.file(named: url.lastPathComponent) { return file }
         // Only the CDNs: ThUNER's own covers (LocalArtwork) are http on this Mac's address.
         guard url.scheme == "http", let host = url.host, host.hasSuffix("mzstatic.com") || host.hasSuffix("scdn.co"),
               var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
