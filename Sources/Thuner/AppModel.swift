@@ -593,7 +593,7 @@ final class AppModel {
     /// open (for a website, its browser).
     /// A paused one counts only while ThUNER isn't showing something else (the record on the Mac this one defers to, say).
     private(set) var controllablePlayer: PlayerMonitor.Snapshot?
-    /// The controls the app macOS says is playing takes (KCRW over AirPlay: pause, no skipping); nil if it didn't say.
+    /// The controls the app macOS says is playing takes (KCRW over AirPlay: play and stop, no skipping); nil if it didn't say.
     private(set) var nowPlayingCommands: Set<String>?
 
     /// Whether the player the controls act on takes this command. Apple Music, Spotify and websites take them all;
@@ -602,7 +602,9 @@ final class AppModel {
         guard let player = controllablePlayer else { return false }
         guard player.source == .nowPlaying, let commands = nowPlayingCommands else { return true }
         return switch command {
-        case .playPause: commands.contains("playpause") || commands.contains(player.isPlaying ? "pause" : "play")
+        // A live stream (KCRW over AirPlay) has stop rather than pause; Control Center's pause button stops it.
+        case .playPause: commands.contains("playpause")
+            || (player.isPlaying ? commands.contains("pause") || commands.contains("stop") : commands.contains("play"))
         case .next: commands.contains("next")
         case .previous: commands.contains("previous")
         }

@@ -73,13 +73,15 @@ static NSString *commandName(int code) {
     case 0: return @"play";
     case 1: return @"pause";
     case 2: return @"playpause";
+    case 3: return @"stop";
     case 4: return @"next";
     case 5: return @"previous";
     default: return nil;
     }
 }
 
-/// The controls the playing app takes, as switched on (KCRW over AirPlay: play and pause, no skipping). Nil if
+/// The controls the playing app takes, as switched on (KCRW over AirPlay: play and stop, no pause or skipping;
+/// Control Center's pause button stops it). Nil if
 /// macOS doesn't say.
 static void fetchCommands(void (^done)(NSArray<NSString *> *)) {
     if (!getLocalOrigin || !getSupportedCommands || !commandInfoCommand || !commandInfoEnabled) { done(nil); return; }
@@ -187,13 +189,14 @@ static void scheduleFetch(double delay) {
 }
 
 static void handleCommand(NSString *command) {
-    // MRMediaRemoteCommand: 0 play, 1 pause, 2 toggle play/pause, 4 next, 5 previous.
+    // MRMediaRemoteCommand: 0 play, 1 pause, 2 toggle play/pause, 3 stop, 4 next, 5 previous.
     int code = [command isEqualToString:@"playpause"] ? 2 : [command isEqualToString:@"next"] ? 4
         : [command isEqualToString:@"previous"] ? 5 : -1;
     if (code < 0) return;
-    // An app that takes play and pause but not the toggle gets the one it takes.
+    // An app without the toggle gets the one it takes: pause, or stop for a live stream (KCRW over AirPlay), or play.
     if (code == 2 && lastCommands && ![lastCommands containsObject:@"playpause"]) {
         if (lastPlaying && [lastCommands containsObject:@"pause"]) code = 1;
+        else if (lastPlaying && [lastCommands containsObject:@"stop"]) code = 3;
         else if (!lastPlaying && [lastCommands containsObject:@"play"]) code = 0;
     }
     Boolean ok = sendCommand(code, nil);

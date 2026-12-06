@@ -22,7 +22,7 @@ final class NowPlayingHelper {
         var client: Client?
         /// Other things said in words about the track, for finding out what an AirPlay sender passes on.
         var other: [String: String]?
-        /// The controls the playing app takes ("playpause", "play", "pause", "next", "previous"); nil if macOS
+        /// The controls the playing app takes ("playpause", "play", "pause", "stop", "next", "previous"); nil if macOS
         /// didn't say.
         var commands: [String]?
 
