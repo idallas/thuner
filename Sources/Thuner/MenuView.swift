@@ -74,7 +74,7 @@ struct MenuView: View {
                 .init(title: "Floating Cover", isOn: model.showFloatingCover) { model.showFloatingCover.toggle() },
                 .init(title: "Open Web Display", symbol: "safari", isEnabled: model.webDisplayEnabled) { model.openWebDisplay() },
                 .init(title: model.currentScrobbleSource.map { "Scrobble \($0)" } ?? "Scrobble", isOn: model.scrobbleButtonOn,
-                      isEnabled: model.canScrobble) {
+                      isEnabled: model.canScrobble && !model.playingNotMusic) {
                     model.toggleScrobble()
                 },
                 .separator,
@@ -128,6 +128,10 @@ struct MenuView: View {
                     if model.peerHasControl, let host = model.remote?.host {
                         Label("Playing on \(AppModel.shown(host))", systemImage: "opticaldisc")
                             .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+                    } else if model.playingNotMusic {
+                        Text("Not scrobbled: not music")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).padding(.top, 4)
+                            .help("A talk show or other non-music over AirPlay is shown, but not scrobbled or kept in the history")
                     } else if let entry = currentEntry {
                         playMeta(entry).padding(.top, 4)
                     }
@@ -550,7 +554,7 @@ private struct QuickToggles: View {
             QuickToggle(title: "Scrobble", symbol: "music.note.list", isOn: model.scrobbleButtonOn, help: model.scrobbleButtonHelp) {
                 model.toggleScrobble()
             }
-            .disabled(!model.canScrobble)
+            .disabled(!model.canScrobble || model.playingNotMusic)
             QuickToggle(title: "Cover", symbol: "rectangle.on.rectangle", isOn: model.showFloatingCover,
                         help: model.showFloatingCover ? "Hide the floating cover" : "Show the floating cover") {
                 model.showFloatingCover.toggle()

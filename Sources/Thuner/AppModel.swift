@@ -112,13 +112,17 @@ final class AppModel {
         if scrobbles.play != nil || machine.state == .playing { return PlayHistory.Source.shazam.rawValue }
         return nil
     }
+    /// A talk show over AirPlay is playing here: shown, but never scrobbled, so the Scrobble button has nothing to do
+    /// (pressing it would only flip the station's switch for the songs after).
+    var playingNotMusic: Bool { !peerHasControl && activePlayer?.notMusic == true }
     /// Scrobbling, as far as the source playing is concerned: on in Settings, a service connected, not paused,
     /// and the source not switched off.
     var scrobbleButtonOn: Bool {
-        canScrobble && !radioMode && (currentScrobbleSource.map(scrobbleSources.allows) ?? true)
+        canScrobble && !playingNotMusic && !radioMode && (currentScrobbleSource.map(scrobbleSources.allows) ?? true)
     }
     var scrobbleButtonHelp: String {
         guard canScrobble else { return "Set up scrobbling in Settings → Scrobbling" }
+        if playingNotMusic { return "\(activePlayer?.name ?? "This") isn't playing music, so it isn't scrobbled" }
         if radioMode { return "Scrobbling paused: click to scrobble again" }
         guard let source = currentScrobbleSource else { return "Scrobbling: click to pause it for now" }
         return scrobbleSources.allows(source)
@@ -127,6 +131,10 @@ final class AppModel {
     }
     /// The Scrobble button (panel, ⋯ menu, controls): about the source playing, else everything.
     func toggleScrobble() {
+        guard !playingNotMusic else {
+            note("\(activePlayer?.name ?? "This") isn't playing music, so there's nothing to scrobble")
+            return
+        }
         let source = currentScrobbleSource
         let r = SourceSwitches.press(source: source, paused: radioMode, sources: scrobbleSources)
         let turnedOn = source.map { !scrobbleSources.allows($0) && r.sources.allows($0) } ?? false

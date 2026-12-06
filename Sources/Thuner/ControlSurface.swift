@@ -100,7 +100,7 @@ final class ControlSurface {
         case "radio": model.radioMode.toggle()
         case "scrobble":
             // Nothing to switch on without scrobbling set up (Settings → Scrobbling). About the source playing.
-            guard model.canScrobble else { return .notAllowed }
+            guard model.canScrobble, !model.playingNotMusic else { return .notAllowed }
             model.toggleScrobble()
         case "clear": model.clearDisplay()
         case "playPause": model.playback(.playPause)
@@ -130,7 +130,8 @@ final class ControlSurface {
         update("threshold", State(value: (model.thresholdDB - r.lowerBound) / (r.upperBound - r.lowerBound),
                                   text: "\(Int(model.thresholdDB)) dB"))
         update("radio", State(on: model.radioMode))
-        update("scrobble", State(text: model.canScrobble ? (model.scrobbleButtonOn ? "On" : "Off") : "Not set up",
+        update("scrobble", State(text: !model.canScrobble ? "Not set up" : model.playingNotMusic ? "Not music"
+                                     : model.scrobbleButtonOn ? "On" : "Off",
                                  on: model.scrobbleButtonOn))
         update("floatingCover", State(on: model.showFloatingCover))
         if let b = model.tuneshineBrightness { update("brightness", State(value: Double(b) / 100, text: "\(b)%")) }
