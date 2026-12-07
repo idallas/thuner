@@ -1434,7 +1434,7 @@ final class AppModel {
         tuneshineBrowser.start()
         if webDisplayEnabled { startWebDisplay() }
         Task {
-            try? await Task.sleep(for: .seconds(2))
+            try? await Task.sleep(for: .seconds(5))
             await checkTuneshine()
         }
     }
@@ -2354,15 +2354,16 @@ final class AppModel {
         switch action {
         case .nowPlaying(let track):
             Task {
-                // Services can't take "now playing" back once it's set (it lingers for about the track's
-                // length), so only send it once the track has kept playing for a bit. A quick play/pause blip,
-                // or a track skipped straight past, never shows up.
-                try? await Task.sleep(for: .seconds(10))
+                // As soon as possible, but services can't take "now playing" back once it's set (it lingers
+                // for about the track's length), so wait a moment: a track skipped straight past, or a play/pause
+                // blip, never shows up.
+                try? await Task.sleep(for: .seconds(5))
                 guard let play = scrobbles.play, play.track.isSameSong(as: track),
                       activePlayer != nil || machine.state == .playing else { return }
                 for service in routed(await activeScrobbleServices(), for: source) {
                     do {
                         try await service.updateNowPlaying(track)
+                        logger.info("Now playing \(track.displayName) sent to \(await service.displayName)")
                     } catch {
                         note("\(await service.displayName) now playing failed: \(error.localizedDescription)")
                     }
