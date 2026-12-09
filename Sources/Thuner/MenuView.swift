@@ -346,27 +346,28 @@ struct MenuView: View {
     @ViewBuilder
     private var alerts: some View {
         if let problem = model.playbackProblem {
-            Label(problem, systemImage: "playpause")
-                .font(.system(size: 11)).foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                alertLine(problem, icon: "playpause", tint: .orange)
+                if let pane = model.playbackProblemSettings {
+                    // If macOS renames the pane, the link still opens Privacy & Security.
+                    Button("Open Privacy Settings") { model.openPrivacySettings(pane) }
+                        .controlSize(.small)
+                }
+            }
         }
         // (While standing by for the other Mac, the line above already says so.)
         if let target = model.deferral.target, !model.arbiterAllowsPush, !model.peerHasControl {
-            Label("Deferring to \(AppModel.shown(target))\(model.deferral.viaStream ? " (playing its stream)" : "")", systemImage: "hand.raised")
-                .font(.system(size: 11)).foregroundStyle(.orange)
+            alertLine("Deferring to \(AppModel.shown(target))\(model.deferral.viaStream ? " (playing its stream)" : "")",
+                      icon: "hand.raised", tint: .orange)
         }
         if model.deferral.mutual, let other = model.deferral.mutualWith {
-            Label("\(AppModel.shown(other)) and this Mac defer to each other. Change one in Settings → General.",
-                  systemImage: "exclamationmark.triangle.fill")
-                .font(.system(size: 11)).foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
+            alertLine("\(AppModel.shown(other)) and this Mac defer to each other. Change one in Settings → General.",
+                      icon: "exclamationmark.triangle.fill", tint: .orange)
         }
         if model.localNetworkBlocked {
             VStack(alignment: .leading, spacing: 4) {
-                Label("macOS is blocking ThUNER from the local network: other Macs can be heard but not reached.",
-                      systemImage: "network.slash")
-                    .font(.system(size: 11)).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                alertLine("macOS is blocking ThUNER from the local network: other Macs can be heard but not reached.",
+                          icon: "network.slash", tint: .red)
                 Button("Relaunch ThUNER") { model.relaunch() }.controlSize(.small)
             }
         }
@@ -378,8 +379,20 @@ struct MenuView: View {
             .buttonStyle(.link)
             .foregroundStyle(.red)
         } else if let error = model.captureError {
-            Label(error, systemImage: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.red)
+            alertLine(error, icon: "exclamationmark.triangle.fill", tint: .red)
         }
+    }
+
+    /// A notice: the icon in its colour, the words in the normal text colour (orange or red text at this size
+    /// was hard to read on the panel's grey).
+    private func alertLine(_ text: String, icon: String, tint: Color) -> some View {
+        Label {
+            Text(text).foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: icon).foregroundStyle(tint)
+        }
+        .font(.system(size: 11))
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Activity

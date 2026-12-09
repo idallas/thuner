@@ -621,6 +621,8 @@ final class AppModel {
 
     /// Shown for a while when a control couldn't be used (ThUNER not allowed to control the app, say).
     private(set) var playbackProblem: String?
+    /// The Privacy & Security pane that would fix `playbackProblem`, if a permission is the problem.
+    private(set) var playbackProblemSettings: String?
     @ObservationIgnored private var playbackProblemTask: Task<Void, Never>?
 
     private func updateControllablePlayer() {
@@ -656,6 +658,7 @@ final class AppModel {
         switch await PlayerControl.send(command, to: player) {
         case .done:
             playbackProblem = nil
+            playbackProblemSettings = nil
             switch command {
             case .playPause: return player.isPlaying ? "\(name) paused" : "\(name) playing"
             case .next: return "\(name): next track"
@@ -666,9 +669,15 @@ final class AppModel {
             showPlaybackProblem(text)
             return text
         case .notAllowed:
-            let text = player.source == .browser || player.source == .nowPlaying
-                ? "Allow ThUNER to press media keys for \(name): System Settings → Privacy & Security → Accessibility"
-                : "Allow ThUNER to control \(name): System Settings → Privacy & Security → Automation"
+            // Not the path in System Settings: macOS 27.3 renames these sections. The panel's button opens the pane.
+            let keys = player.source == .browser || player.source == .nowPlaying
+            let text = keys
+                ? "macOS didn't let ThUNER press media keys for \(name). Allow it in Privacy & Security (Accessibility)."
+                : "macOS didn't let ThUNER control \(name). Allow it in Privacy & Security (Automation)."
+            showPlaybackProblem(text, settings: keys ? "Privacy_Accessibility" : "Privacy_Automation")
+            return text
+        case .timedOut:
+            let text = "\(name) didn't answer in time. If macOS asked whether ThUNER may control it, answer and try again."
             showPlaybackProblem(text)
             return text
         case .failed(let message):
@@ -678,13 +687,16 @@ final class AppModel {
         }
     }
 
-    private func showPlaybackProblem(_ text: String) {
+    /// - Parameter settings: the Privacy & Security pane that fixes it, for the panel's button.
+    private func showPlaybackProblem(_ text: String, settings: String? = nil) {
         note(text)
         playbackProblem = text
+        playbackProblemSettings = settings
         playbackProblemTask?.cancel()
         playbackProblemTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
-            if !Task.isCancelled { self?.playbackProblem = nil }
+            // Longer with a button, so there's time to use it.
+            try? await Task.sleep(for: .seconds(settings == nil ? 10 : 30))
+            if !Task.isCancelled { self?.playbackProblem = nil; self?.playbackProblemSettings = nil }
         }
     }
     /// The mic is off (a player is reporting the track, listening is paused, or the Mac this one defers to has it).

@@ -35,8 +35,11 @@ enum PlayerControl {
         case done
         /// The app isn't open (nothing to control).
         case notRunning
-        /// The user said no to ThUNER controlling it (or later turned it off).
+        /// macOS didn't let ThUNER control it: the user said no (or later turned it off), dismissed the prompt,
+        /// or macOS wouldn't ask (macOS 27.3 can be set to ask every time).
         case notAllowed
+        /// No answer in time: the app hung, or macOS's permission prompt sat unanswered.
+        case timedOut
         case failed(String)
     }
 
@@ -162,14 +165,27 @@ enum PlayerControl {
                 let outcome: Outcome
                 if let error {
                     let code = error[NSAppleScript.errorNumber] as? Int ?? 0
-                    outcome = code == Int(errAEEventNotPermitted) ? .notAllowed
-                        : .failed(error[NSAppleScript.errorMessage] as? String ?? "error \(code)")
-                    log.error("\(command.rawValue) to \(source.rawValue) failed: \(code)")
+                    let message = error[NSAppleScript.errorMessage] as? String
+                    outcome = PlayerControl.outcome(code: code, message: message)
+                    // The number and macOS's own words, so a new way of refusing (macOS 27.3 changes the
+                    // permissions) is in the log the first time it happens.
+                    log.error("\(command.rawValue) to \(source.rawValue) failed: \(code) \(message ?? "(no message)")")
                 } else {
                     outcome = .done
                 }
                 continuation.resume(returning: outcome)
             }
+        }
+    }
+
+    /// What an AppleScript error means for the user.
+    static func outcome(code: Int, message: String?) -> Outcome {
+        switch code {
+        // Not permitted (said no, or turned off); would need the user's consent (macOS won't ask, as when it's
+        // set to ask every time and the question can't be shown); cancelled (the prompt dismissed).
+        case Int(errAEEventNotPermitted), Int(errAEEventWouldRequireUserConsent), Int(userCanceledErr): .notAllowed
+        case Int(errAETimeout): .timedOut
+        default: .failed(message ?? "error \(code)")
         }
     }
 
