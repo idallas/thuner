@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.15.1-beta.2</string>
+	<string>0.15.1-beta.3</string>
 	<key>CFBundleVersion</key>
-	<string>202612071945</string>
+	<string>202612092211</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>LSUIElement</key>
