@@ -363,6 +363,7 @@ final class AppModel {
     /// Levels are read 20 times a second while something shows them: this Mac's stream meters (while listening to
     /// a stream), or a meter another app (Twist Commando, Action Hero) is watching.
     private func updateLevelPolling() {
+        quietMeters.removeAll()
         let wanted = streamReceiver != nil || (twistCommandoEnabled && !applug.watchedMeters.isEmpty)
         if wanted, streamLevelTimer == nil {
             streamLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
@@ -384,9 +385,9 @@ final class AppModel {
         let input = capture.peaks.takeIfFresh()
         let stream = streamReceiver?.takeLevels()
         if twistCommandoEnabled, !applug.watchedMeters.isEmpty {
-            if let input { applug.sendMeter("inputLevel", levels: [input.left, input.right]) }
-            if let source = stream?.source { applug.sendMeter("streamSourceLevel", levels: [source.left, source.right]) }
-            if let played = stream?.received { applug.sendMeter("streamLevel", levels: [played.left, played.right]) }
+            if let input { sendMeter("inputLevel", input.left, input.right) }
+            if let source = stream?.source { sendMeter("streamSourceLevel", source.left, source.right) }
+            if let played = stream?.received { sendMeter("streamLevel", played.left, played.right) }
         }
         guard let stream else { return }
         // On screen they jump up and fall back 15 dB a second, like a hardware meter.
@@ -403,6 +404,22 @@ final class AppModel {
         if played != streamPlayedLevels { streamPlayedLevels = played }
         controls.refreshStreamLevels()
     }
+    /// Meters sent once as quiet and not since: a watching app's meter falls
+    /// on its own, so silence 20 times a second only woke both apps.
+    @ObservationIgnored private var quietMeters: Set<String> = []
+    /// At or under this (dBFS), a level is quiet: below what the watching
+    /// apps show (Twist Commando's meters start at -60).
+    private static let quietLevel = -60.0
+
+    private func sendMeter(_ id: String, _ left: Double, _ right: Double) {
+        if max(left, right) <= Self.quietLevel {
+            guard quietMeters.insert(id).inserted else { return }
+        } else {
+            quietMeters.remove(id)
+        }
+        applug.sendMeter(id, levels: [left, right])
+    }
+
     /// Since when the input has been silent (the gate closed), for pausing a shared stream.
     @ObservationIgnored private var silentSince: Date? = Date()
     /// How long the input stays silent before a shared stream pauses (listeners then close their outputs).
