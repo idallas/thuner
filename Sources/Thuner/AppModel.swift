@@ -366,9 +366,7 @@ final class AppModel {
         quietMeters.removeAll()
         let wanted = streamReceiver != nil || (twistCommandoEnabled && !applug.watchedMeters.isEmpty)
         if wanted, streamLevelTimer == nil {
-            streamLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.pollLevels() }
-            }
+            scheduleLevelPolling(every: Self.levelPollFast)
         } else if !wanted, streamLevelTimer != nil {
             streamLevelTimer?.invalidate()
             streamLevelTimer = nil
@@ -380,10 +378,31 @@ final class AppModel {
         }
     }
 
+    /// 20 times a second while there's something to see; twice a second once everything has been quiet for a couple
+    /// of seconds (listening to a stream that isn't playing, the mic hearing a silent room): 20 a second then kept
+    /// ThUNER busy all day for meters sitting at the bottom. The first sound brings it straight back.
+    private static let levelPollFast: TimeInterval = 0.05
+    private static let levelPollSlow: TimeInterval = 0.5
+    @ObservationIgnored private var quietPolls = 0
+    @ObservationIgnored private var inputLoud = false
+
+    private func scheduleLevelPolling(every interval: TimeInterval) {
+        guard streamLevelTimer?.timeInterval != interval else { return }
+        streamLevelTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollLevels() }
+        }
+        timer.tolerance = interval / 5
+        streamLevelTimer = timer
+        quietPolls = 0
+    }
+
     private func pollLevels() {
+        defer { adjustLevelPolling() }
         // Peaks since the last read go to the watching apps as they are (they do their own falloff).
         let input = capture.peaks.takeIfFresh()
         let stream = streamReceiver?.takeLevels()
+        inputLoud = input.map { max($0.left, $0.right) > Self.quietLevel } ?? false
         if twistCommandoEnabled, !applug.watchedMeters.isEmpty {
             if let input { sendMeter("inputLevel", input.left, input.right) }
             if let source = stream?.source { sendMeter("streamSourceLevel", source.left, source.right) }
@@ -403,6 +422,18 @@ final class AppModel {
                             right: fall(streamPlayedLevels.right, stream.received?.right))
         if played != streamPlayedLevels { streamPlayedLevels = played }
         controls.refreshStreamLevels()
+    }
+
+    /// Quiet: nothing new above the watching apps' floor, and the on-screen meters have fallen to it.
+    private func adjustLevelPolling() {
+        func loud(_ levels: Stereo?) -> Bool { levels.map { max($0.left, $0.right) > Self.quietLevel } ?? false }
+        let busy = inputLoud || loud(streamSourceLevels) || loud(streamPlayedLevels)
+        if busy {
+            scheduleLevelPolling(every: Self.levelPollFast)
+        } else if streamLevelTimer?.timeInterval == Self.levelPollFast {
+            quietPolls += 1
+            if quietPolls >= 40 { scheduleLevelPolling(every: Self.levelPollSlow) }  // 2 s
+        }
     }
     /// Meters sent once as quiet and not since: a watching app's meter falls
     /// on its own, so silence 20 times a second only woke both apps.
@@ -641,6 +672,8 @@ final class AppModel {
     /// The Privacy & Security pane that would fix `playbackProblem`, if a permission is the problem.
     private(set) var playbackProblemSettings: String?
     @ObservationIgnored private var playbackProblemTask: Task<Void, Never>?
+
+    @ObservationIgnored private var lastControllableCheck = Date.distantPast
 
     private func updateControllablePlayer() {
         var player = players.latest.values.filter { PlayerControl.isRunning($0) }.max { $0.receivedAt < $1.receivedAt }
@@ -915,9 +948,11 @@ final class AppModel {
         if usingSystemAudio { restartCapture() }
     }
 
-    /// Notes which apps are playing sound (cheap: asks Core Audio, listens to nothing), for suggestions.
+    /// Notes which apps are playing sound, for the suggestions under System Audio in Settings, so only while System
+    /// Audio is the input. Not cheap: Core Audio takes 30-50 ms to answer, and every 3 s all day it was most of
+    /// what ThUNER did while idle.
     private func noteRecentAudioApps(at now: Date) {
-        guard now.timeIntervalSince(lastRecentAppsCheck) >= 3 else { return }
+        guard usingSystemAudio, now.timeIntervalSince(lastRecentAppsCheck) >= 3 else { return }
         lastRecentAppsCheck = now
         queryPlayingProcesses { [weak self] pids in
             guard let self else { return }
@@ -1395,6 +1430,11 @@ final class AppModel {
             return self?.localArtworkURL(name)
         }
         players.start()
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateControllablePlayer() }
+            }
+        }
         nowPlaying.onReport = { [weak self] report in
             guard let self else { return }
             let commands = report.commands.map(Set.init)
@@ -1906,7 +1946,12 @@ final class AppModel {
         checkLocalNetwork()
         players.expireBrowser(at: now)
         noteRecentAudioApps(at: now)
-        updateControllablePlayer()
+        // Players changing and apps opening or quitting update it straight away; this catches the rest (what's
+        // shown changing). It asks macOS about running apps, so not twice a second.
+        if now.timeIntervalSince(lastControllableCheck) >= 5 {
+            lastControllableCheck = now
+            updateControllablePlayer()
+        }
         if streamSharing, !streamSender.idle, let since = silentSince, now.timeIntervalSince(since) > Self.streamIdleAfter {
             streamSender.idle = true
         }

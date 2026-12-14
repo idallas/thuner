@@ -69,6 +69,7 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
     private let history = PacketHistory()
     let levels = PeakLevels()
     private var lastLevels = 0.0
+    private var levelsQuiet = false
     private let shared = Mutex(Shared())
     private let ready = DispatchSemaphore(value: 0)
     private var listeners: [String: Listener] = [:]
@@ -163,11 +164,14 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
                     history.resend(sequence) { send($0, to: [request.address]) }
                 }
             }
-            // The input's levels for meters on the other side, idle or not (the capture keeps waking this thread).
+            // The input's levels for meters on the other side, idle or not (the capture keeps waking this thread):
+            // 20 a second, or twice a second while idle and quiet, which is enough to show it's there (listeners
+            // count a source gone after a second without) without waking them 20 times a second all day.
             let now = HostClock.now()
-            if now - lastLevels >= 0.05, !targets.isEmpty {
+            if now - lastLevels >= (idle && levelsQuiet ? 0.5 : 0.05), !targets.isEmpty {
                 lastLevels = now
                 let peak = levels.take()
+                levelsQuiet = max(peak.left, peak.right) <= -60
                 let message = StreamWire.control(.levels, StreamWire.Levels(left: peak.left.rounded(), right: peak.right.rounded()))
                 message.withUnsafeBytes { send($0, to: targets) }
             }
