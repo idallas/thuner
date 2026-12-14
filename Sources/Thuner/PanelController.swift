@@ -71,11 +71,71 @@ final class PanelController: NSObject, NSWindowDelegate {
 
     // MARK: Menu bar icon
 
+    private var shownIconKind: MenuBarIcon.Kind?
+    private var meterView: MenuBarMeterView?
+
     private func observeIcon() {
         withObservationTracking {
-            statusItem.button?.image = MenuBarIcon.image(model.menuBarIconKind)
+            let kind = model.menuBarIconKind
+            // Setting the image, even the same one, makes AppKit redraw the icon's copies on other displays.
+            if kind != shownIconKind {
+                shownIconKind = kind
+                statusItem.button?.image = MenuBarIcon.image(kind)
+                showMeter(kind == .meter)
+            }
         } onChange: { [weak self] in
             Task { @MainActor in self?.observeIcon() }
+        }
+    }
+
+    /// The needle over the icon while it's a meter (`MenuBarMeterView`), following `model.iconMeter`.
+    private func showMeter(_ show: Bool) {
+        guard show, let button = statusItem.button else {
+            meterView?.removeFromSuperview()
+            meterView = nil
+            return
+        }
+        let view = meterView ?? MenuBarMeterView(frame: .zero)
+        if meterView == nil, let host = meterHost(for: button) {
+            meterView = view
+            host.addSubview(view, positioned: .above, relativeTo: nil)
+        }
+        placeMeter()
+        view.point(at: model.iconMeter, over: 0)
+        observeMeter()
+    }
+
+    /// Where the needle goes: beside the button, not in it. macOS shows the icon on other displays' menu bars as
+    /// snapshots of the button, and a needle inside it was caught there, frozen and undimmed.
+    private func meterHost(for button: NSStatusBarButton) -> NSView? {
+        var host: NSView = button
+        while let parent = host.superview { host = parent }
+        return host === button ? nil : host
+    }
+
+    /// Lines the meter up with the image as the button draws it.
+    private func placeMeter() {
+        guard let button = statusItem.button, let view = meterView, let host = view.superview else { return }
+        let size = NSSize(width: 20, height: 18)
+        let inButton = NSRect(x: ((button.bounds.width - size.width) / 2).rounded(),
+                              y: ((button.bounds.height - size.height) / 2).rounded(), width: size.width, height: size.height)
+        var frame = button.convert(inButton, to: host)
+        frame.origin.x = frame.origin.x.rounded()
+        frame.origin.y = frame.origin.y.rounded()
+        if view.frame != frame { view.frame = frame }
+    }
+
+    private func observeMeter() {
+        guard let view = meterView else { return }
+        withObservationTracking {
+            _ = model.iconMeter
+        } onChange: { [weak self, weak view] in
+            Task { @MainActor in
+                guard let self, let view, self.meterView === view else { return }
+                self.placeMeter()
+                view.point(at: self.model.iconMeter, over: 0.5)
+                self.observeMeter()
+            }
         }
     }
 

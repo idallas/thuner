@@ -582,11 +582,11 @@ final class AppModel {
         // A player (AirPlay, Spotify…) in charge is playing, whatever the mic's state; so is another Mac this one
         // defers to (playing its stream, say), when this Mac's mic is off anyway. Otherwise a pause comes first,
         // so you can see at a glance whether this Mac's mic is listening; it shows again once the other Mac stops.
-        if activePlayer != nil { return iconLevel.map { .level($0) } ?? .playing }
+        if activePlayer != nil { return iconMetering ? .meter : .playing }
         if peerHasControl { return .elsewhere(playing: remote?.track != nil) }
         if micEnabled, pausedManually { return .paused(auto: false) }
         if micEnabled, autoPaused { return .paused(auto: true) }
-        if let level = iconLevel { return .level(level) }
+        if iconMetering { return .meter }
         return switch machine.state {
         case .idle: .idle
         case .identifying: .identifying
@@ -628,8 +628,12 @@ final class AppModel {
 
     private(set) var devices: [AudioInputDevice] = []
     private(set) var levelDB: Double = -160
-    /// Menu bar meter position, 0..<MenuBarIcon.levels; nil when the icon isn't animating.
-    private(set) var iconLevel: Int?
+    /// Whether the menu bar icon is a meter now (playing, with the animation on). Only this decides the icon's
+    /// image, so the image changes when metering starts or stops, never as the needle moves.
+    private(set) var iconMetering = false
+    /// Where the menu bar meter's needle points, 0 (left) to 1 (right). The needle is a Core Animation layer over
+    /// the icon (`MenuBarMeterView`), which glides there by itself.
+    private(set) var iconMeter: Double = 0.5
     @ObservationIgnored private var smoothedLevelDB: Double = -160
     private(set) var machine = NowPlayingMachine()
     private(set) var captureError: String?
@@ -2192,28 +2196,30 @@ final class AppModel {
 
     // MARK: Menu bar meter
 
-    /// Moves the menu bar meter at most one tick per clock tick (every 0.5s), so it pulses like neon rather
-    /// than twitching like a real meter.
+    /// Points the menu bar meter's needle, every clock tick (0.5 s). The needle is a layer that glides there over
+    /// the next 0.5 s, drawn by the window server: swapping the icon's image instead (as this did, stepping a tick
+    /// at a time) made macOS redraw the icon's copy on every other display's menu bar, about 17 ms of main
+    /// thread per change.
     private func stepIconLevel(at now: Date) {
         let playing = activePlayer != nil || machine.state == .playing
         guard animateMenuBarIcon, playing else {
-            if iconLevel != nil { iconLevel = nil }
+            if iconMetering { iconMetering = false }
             return
         }
-        let top = Double(MenuBarIcon.levels - 1)
-        let target: Int
+        let target: Double
         if micSuspended {
             // Mic is off (a player reports the track): a slow made-up rhythm instead.
             let t = now.timeIntervalSince1970
-            let v = 0.55 + 0.22 * sin(t * 0.7) + 0.14 * sin(t * 1.9 + 1) + 0.09 * sin(t * 4.3 + 2)
-            target = Int((min(max(v, 0), 1) * top).rounded())
+            target = 0.55 + 0.22 * sin(t * 0.7) + 0.14 * sin(t * 1.9 + 1) + 0.09 * sin(t * 4.3 + 2)
         } else {
             // From just above the silence threshold to 30 dB over it.
-            let v = (smoothedLevelDB - silenceThresholdDB) / 30
-            target = Int((min(max(v, 0), 1) * top).rounded())
+            target = (smoothedLevelDB - silenceThresholdDB) / 30
         }
-        let current = iconLevel ?? Int(top / 2)
-        iconLevel = current + (target > current ? 1 : target < current ? -1 : 0)
+        // At most a third of the scale per tick, so it sways rather than jumps.
+        let clamped = min(max(target, 0), 1)
+        let next = iconMetering ? iconMeter + min(max(clamped - iconMeter, -0.34), 0.34) : clamped
+        if next != iconMeter { iconMeter = next }
+        if !iconMetering { iconMetering = true }
     }
 
     // MARK: Spotify / Apple Music

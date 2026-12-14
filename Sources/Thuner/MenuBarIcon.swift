@@ -7,8 +7,9 @@ import AppKit
 enum MenuBarIcon {
     enum Kind: Hashable {
         case idle, identifying, playing
-        /// Playing, animated: 0 = leftmost tick, `levels - 1` = rightmost.
-        case level(Int)
+        /// Playing, animated: the scale with no needle; `MenuBarMeterView` draws the needle and the lit ticks
+        /// over it.
+        case meter
         /// Another Mac (the turntable Mac) is listening: the gauge shows its state, with radio waves beside it.
         case elsewhere(playing: Bool)
         /// Listening is paused. Muted by hand: a crossed-out mic in place of the gauge (nothing to show on it
@@ -17,6 +18,16 @@ enum MenuBarIcon {
     }
 
     static let levels = 7
+    /// The gauge's pivot, in the image's (unflipped) points.
+    static let pivot = CGPoint(x: 10, y: 4)
+
+    /// A tick of the scale, as a path from its inner to its outer end.
+    static func tickPath(_ i: Int) -> (from: CGPoint, to: CGPoint, width: CGFloat) {
+        let a = tickDegrees(i) * .pi / 180
+        let inner: CGFloat = i == 3 ? 7.4 : 9.0
+        return (CGPoint(x: pivot.x + cos(a) * inner, y: pivot.y + sin(a) * inner),
+                CGPoint(x: pivot.x + cos(a) * 11.6, y: pivot.y + sin(a) * 11.6), i == 3 ? 1.8 : 1.4)
+    }
     private static var cache: [Kind: NSImage] = [:]
 
     static func image(_ kind: Kind) -> NSImage {
@@ -27,7 +38,7 @@ enum MenuBarIcon {
     }
 
     /// Angle of tick `i` (0 = rightmost at 40°, 6 = leftmost at 140°).
-    private static func tickDegrees(_ i: Int) -> CGFloat { 40 + CGFloat(i) * 50 / 3 }
+    static func tickDegrees(_ i: Int) -> CGFloat { 40 + CGFloat(i) * 50 / 3 }
 
     private static func draw(_ kind: Kind) -> NSImage {
         let isElsewhere: Bool
@@ -71,7 +82,7 @@ enum MenuBarIcon {
         image.accessibilityDescription = switch kind {
         case .idle: "ThUNER: idle"
         case .identifying: "ThUNER: identifying"
-        case .playing, .level: "ThUNER: playing"
+        case .playing, .meter: "ThUNER: playing"
         case .elsewhere: "ThUNER: another Mac is playing"
         case .paused(let auto): auto ? "ThUNER: paused until music plays" : "ThUNER: mic muted"
         }
@@ -118,10 +129,7 @@ enum MenuBarIcon {
     }
 
     private static func drawGauge(_ kind: Kind) {
-        let pivot = CGPoint(x: 10, y: 4)
-
-        // Level 0 lights only the leftmost tick; the top level lights them all.
-        let litFrom: Int? = if case .level(let l) = kind { levels - 1 - min(max(l, 0), levels - 1) } else { nil }
+        let pivot = Self.pivot
 
         // Scale: seven ticks across the top, the centre one longer.
         for i in 0..<levels {
@@ -134,7 +142,7 @@ enum MenuBarIcon {
             tick.lineCapStyle = .round
             let alpha: CGFloat = switch kind {
             case .idle: i == 3 ? 1 : 0.55
-            case .level: i >= litFrom! ? 1 : 0.3
+            case .meter: 0.3
             default: 1
             }
             NSColor.black.withAlphaComponent(alpha).set()
@@ -142,11 +150,18 @@ enum MenuBarIcon {
         }
         NSColor.black.set()
 
+        if kind == .meter {
+            // The needle and lit ticks are layers on top (MenuBarMeterView); here only the hub.
+            let r: CGFloat = 2.6
+            NSBezierPath(ovalIn: CGRect(x: pivot.x - r, y: pivot.y - r, width: r * 2, height: r * 2)).fill()
+            return
+        }
+
         let needleDegrees: CGFloat = switch kind {
         case .idle: 148
         case .identifying: 118
         case .playing: 90
-        case .level: tickDegrees(litFrom!)
+        case .meter: 90  // not drawn here
         case .elsewhere: 90  // drawn as .playing or .identifying
         case .paused: 148  // drawn as .idle
         }
@@ -166,6 +181,111 @@ enum MenuBarIcon {
             hub.stroke()
         } else {
             hub.fill()
+        }
+    }
+}
+
+/// The moving parts of the menu bar meter, as Core Animation layers over the status item's button: the needle,
+/// and the ticks from the needle leftwards lit (a rotating mask over a full-strength copy of the scale). The
+/// window server animates them, so the needle glides with no work on ThUNER's main thread, and AppKit doesn't
+/// redraw the button or its copies on other displays' menu bars (those show the scale without a needle).
+/// The colour follows the menu bar's appearance, since layers don't get a template image's tinting.
+final class MenuBarMeterView: NSView {
+    private let needle = CAShapeLayer()
+    private let lit = CALayer()
+    private let litMask = CAShapeLayer()
+    private let ticks = [CAShapeLayer(), CAShapeLayer()]  // the long centre tick, and the rest
+    private var angle: CGFloat = .pi / 2
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        guard let root = layer else { return }
+        let size = CGSize(width: 20, height: 18)
+        let pivot = MenuBarIcon.pivot
+        let anchor = CGPoint(x: pivot.x / size.width, y: pivot.y / size.height)
+
+        let centre = CGMutablePath(), rest = CGMutablePath()
+        for i in 0..<MenuBarIcon.levels {
+            let t = MenuBarIcon.tickPath(i)
+            let path = i == 3 ? centre : rest
+            path.move(to: t.from)
+            path.addLine(to: t.to)
+        }
+        for (layer, path, width) in [(ticks[0], centre, 1.8), (ticks[1], rest, 1.4)] as [(CAShapeLayer, CGPath, CGFloat)] {
+            layer.frame = CGRect(origin: .zero, size: size)
+            layer.path = path
+            layer.lineWidth = width
+            layer.lineCap = .round
+            layer.fillColor = nil
+            lit.addSublayer(layer)
+        }
+        lit.frame = CGRect(origin: .zero, size: size)
+        // The half of the plane at or left of the needle (anticlockwise from it), turned with it; a few degrees
+        // short of the needle so the tick it points at is fully lit.
+        litMask.anchorPoint = anchor
+        litMask.frame = CGRect(origin: .zero, size: size)
+        let reach: CGFloat = 40
+        litMask.path = CGPath(rect: CGRect(x: pivot.x - reach, y: pivot.y, width: reach * 2, height: reach), transform: nil)
+        lit.mask = litMask
+        root.addSublayer(lit)
+
+        needle.anchorPoint = anchor
+        needle.frame = CGRect(origin: .zero, size: size)
+        let path = CGMutablePath()
+        path.move(to: pivot)
+        path.addLine(to: CGPoint(x: pivot.x + 10.5, y: pivot.y))
+        needle.path = path
+        needle.lineWidth = 1.8
+        needle.lineCap = .round
+        root.addSublayer(needle)
+
+        // No implicit animations: point() animates explicitly.
+        for layer in [needle, lit, litMask] + ticks { layer.actions = ["transform": NSNull(), "position": NSNull(), "bounds": NSNull()] }
+        applyAngle(angle)
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { false }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        var color = NSColor.black.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            color = (dark ? NSColor.white : NSColor.black).cgColor
+        }
+        needle.strokeColor = color
+        for tick in ticks { tick.strokeColor = color }
+    }
+
+    private func applyAngle(_ a: CGFloat) {
+        needle.transform = CATransform3DMakeRotation(a, 0, 0, 1)
+        litMask.transform = CATransform3DMakeRotation(a - 7 * .pi / 180, 0, 0, 1)
+    }
+
+    /// Glides the needle to `fraction` (0 = left, 1 = right) over `duration`.
+    func point(at fraction: Double, over duration: TimeInterval) {
+        let degrees = 140 - 100 * min(max(fraction, 0), 1)
+        let target = CGFloat(degrees) * .pi / 180
+        let from = (needle.presentation()?.value(forKeyPath: "transform.rotation.z") as? CGFloat) ?? angle
+        angle = target
+        applyAngle(target)
+        guard duration > 0 else { return }
+        for (layer, offset) in [(needle as CALayer, CGFloat(0)), (litMask, -7 * .pi / 180)] {
+            let animation = CABasicAnimation(keyPath: "transform.rotation.z")
+            animation.fromValue = from + offset
+            animation.toValue = target + offset
+            animation.duration = duration
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            layer.add(animation, forKey: "point")
         }
     }
 }
