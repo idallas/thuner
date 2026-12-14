@@ -1,4 +1,5 @@
 import Foundation
+import ThunerCore
 
 /// ThUNER's controls, defined once: what they are, their current state, and what turning or pressing them
 /// does. Adapters expose them to the outside: Applug (Twist Commando, Action Hero and other apps on the Mac) and ThUNER's own HTTP API.
@@ -150,19 +151,26 @@ final class ControlSurface {
     func refreshInputLevel() {
         let off = model.micSuspended
         let db = off ? -80 : max(model.levelDB, -80)
-        update("inputLevel", State(value: ((db + 80) / 80 * 50).rounded() / 50, text: off ? "Off" : "\(Int(db)) dB"))
+        let text = off ? "Off" : inputReadout.update(db, at: Date())
+        update("inputLevel", State(value: ((db + 80) / 80 * 50).rounded() / 50, text: text))
     }
 
     /// Both sides of the stream being listened to: the other Mac's input as it measured it, and what plays here.
     /// Louder channel, -60…0 dB.
+    /// Steadied texts for the stream meters (`LevelReadout`): a quiet stream's noise at −60 flickered "−59 dB"/"−∞".
+    private var streamSourceReadout = LevelReadout()
+    private var streamReadout = LevelReadout()
+    private var inputReadout = LevelReadout(floor: -80)
+
     func refreshStreamLevels() {
-        func state(_ levels: AppModel.Stereo?) -> State {
+        let now = Date()
+        func state(_ levels: AppModel.Stereo?, _ readout: inout LevelReadout) -> State {
             guard let levels, !model.streamSource.isEmpty else { return State(value: 0, text: "Off") }
             let db = max(levels.left, levels.right, -60)
-            return State(value: ((db + 60) / 60 * 50).rounded() / 50, text: db <= -60 ? "-∞" : "\(Int(db)) dB")
+            return State(value: ((db + 60) / 60 * 50).rounded() / 50, text: readout.update(db, at: now))
         }
-        update("streamSourceLevel", state(model.streamSourceLevels))
-        update("streamLevel", state(model.streamSource.isEmpty ? nil : model.streamPlayedLevels))
+        update("streamSourceLevel", state(model.streamSourceLevels, &streamSourceReadout))
+        update("streamLevel", state(model.streamSource.isEmpty ? nil : model.streamPlayedLevels, &streamReadout))
     }
 
     private func update(_ id: String, _ state: State) {

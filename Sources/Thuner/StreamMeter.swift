@@ -410,7 +410,7 @@ private struct LiveLevels: View {
         }
     }
 
-    private static func db(_ value: Double) -> String { value <= -60 ? "-∞" : "\(Int(value.rounded())) dB" }
+    private static func db(_ value: Double) -> String { value <= -60 ? LevelReadout.silent : LevelReadout.format(value) }
 }
 
 /// Hands over the window a view is in, once it's in one.
