@@ -100,6 +100,23 @@ import Testing
         #expect(recorder.isOver(at: start + 59 + StreamLog.continueWithin))
         #expect(StreamLog.continueWithin >= 5 * 60)  // the gap between records (and a relaunch) is not the end
     }
+
+    @Test func sessionStartsWithItsFirstAudio() {
+        // Listening starts (a launch) long before anything plays: the session starts with the audio, so the next
+        // morning's record isn't dated from the evening before.
+        var recorder = StreamSessionRecorder(session: StreamSession(source: "echo", method: .resilient, started: start))
+        for second in stride(from: 0, to: 3600, by: 5) {
+            recorder.record(StreamSample(stats: nil, latencyMs: nil), at: start + Double(second))
+        }
+        let firstAudio = start + 20 * 3600
+        for second in 0..<30 {
+            recorder.record(StreamSample(stats: stats(received: second * 375), latencyMs: 8), at: firstAudio + Double(second))
+        }
+        let session = recorder.snapshot
+        #expect(session.started == firstAudio)
+        #expect(session.ended == firstAudio + 29)
+        #expect(session.minutes.first?.offset == 0)
+    }
 }
 
 @Suite struct StreamLogCodingTests {

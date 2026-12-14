@@ -139,7 +139,16 @@ public struct StreamSessionRecorder: Sendable {
     public mutating func record(_ sample: StreamSample, at now: Date) {
         let elapsed = lastAt.map { min(max(now.timeIntervalSince($0), 0), 5) } ?? 0
         lastAt = now
-        if sample.stats?.playing == true { session.ended = now }
+        if sample.stats?.playing == true {
+            // Nothing has played yet: the session starts with the first audio, not when listening started. A
+            // session opened at launch otherwise began then, and the next morning's first record was added to it
+            // (12-09 14:12 to 12-10 11:40 with one minute played).
+            if session.playingSeconds == 0 && session.minutes.isEmpty {
+                session.started = now
+                minute = nil
+            }
+            session.ended = now
+        }
 
         var current = StreamCounters()
         if let stats = sample.stats {
