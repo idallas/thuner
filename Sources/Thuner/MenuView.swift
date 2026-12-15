@@ -350,8 +350,11 @@ struct MenuView: View {
                 alertLine(problem, icon: "playpause", tint: .orange)
                 if let pane = model.playbackProblemSettings {
                     // If macOS renames the pane, the link still opens Privacy & Security.
-                    Button("Open Privacy Settings") { model.openPrivacySettings(pane) }
-                        .controlSize(.small)
+                    HStack(spacing: 6) {
+                        Button("Open Privacy Settings") { model.openPrivacySettings(pane) }
+                        Button("Dismiss") { model.dismissPlaybackProblem() }
+                    }
+                    .controlSize(.small)
                 }
             }
         }

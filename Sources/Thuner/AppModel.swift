@@ -684,7 +684,11 @@ final class AppModel {
         if let p = player, !p.isPlaying {
             if peerHasControl || shownTrack.map({ !$0.isSameSong(as: p.track) }) == true { player = nil }
         }
-        if player != controllablePlayer { controllablePlayer = player }
+        if player != controllablePlayer {
+            // A permission notice is about one app: once another (or none) is the one controlled, it's stale.
+            if playbackProblemSettings != nil, player?.name != controllablePlayer?.name { dismissPlaybackProblem() }
+            controllablePlayer = player
+        }
     }
 
     /// Play/pause or skip in the player the controls act on. The first time for each app, macOS asks whether
@@ -711,8 +715,7 @@ final class AppModel {
         }
         switch await PlayerControl.send(command, to: player) {
         case .done:
-            playbackProblem = nil
-            playbackProblemSettings = nil
+            dismissPlaybackProblem()
             switch command {
             case .playPause: return player.isPlaying ? "\(name) paused" : "\(name) playing"
             case .next: return "\(name): next track"
@@ -747,11 +750,19 @@ final class AppModel {
         playbackProblem = text
         playbackProblemSettings = settings
         playbackProblemTask?.cancel()
+        // One with a button stays until a command gets through, another app is the one controlled, or it's
+        // dismissed: fixing it means a trip to System Settings and back, which took longer than the 30 s it had.
+        guard settings == nil else { return }
         playbackProblemTask = Task { [weak self] in
-            // Longer with a button, so there's time to use it.
-            try? await Task.sleep(for: .seconds(settings == nil ? 10 : 30))
-            if !Task.isCancelled { self?.playbackProblem = nil; self?.playbackProblemSettings = nil }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { self?.dismissPlaybackProblem() }
         }
+    }
+
+    func dismissPlaybackProblem() {
+        playbackProblemTask?.cancel()
+        playbackProblem = nil
+        playbackProblemSettings = nil
     }
     /// The mic is off (a player is reporting the track, listening is paused, or the Mac this one defers to has it).
     private(set) var micSuspended = false
