@@ -88,7 +88,11 @@ fi
   "$UPDATES"
 
 if [[ -z $CHANNEL ]]; then
-  Scripts/point-website.py "$VERSION" "$URL_PREFIX$ZIP_NAME" "$WEBSITE_DIR/thuner/index.html" "$WEBSITE_DIR/index.html"
+  # The website's download is a disk image (Scripts/make-dmg.sh), kept apart from updates/ so generate_appcast
+  # doesn't take it for a second archive of this version; deploy-website.sh uploads it next to the zips.
+  mkdir -p "$WEBSITE_DIR/thuner/disk-images"
+  Scripts/make-dmg.sh build/Thuner.app "$WEBSITE_DIR/thuner/disk-images/ThUNER-$VERSION.dmg"
+  Scripts/point-website.py "$VERSION" "${URL_PREFIX}ThUNER-$VERSION.dmg" "$WEBSITE_DIR/thuner/index.html" "$WEBSITE_DIR/index.html"
 else
   echo "Testing release: only Macs with \"Get test builds\" on will see it; the download button stays as it is."
 fi

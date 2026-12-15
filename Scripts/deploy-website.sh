@@ -42,10 +42,16 @@ if [[ -n ${DOWNLOADS_BUCKET:-} ]]; then
     # Zips and deltas never change once made; the appcast and release notes can.
     rclone copy "$src" "$dest" --include "/updates/*.zip" --include "/updates/*.delta" \
       --header-upload "Cache-Control: public, max-age=31536000, immutable" --stats-one-line -q
+    # The website's disk images live apart from updates/ here (generate_appcast would take them for archives),
+    # but are served from updates/ like the zips: only that folder redirects to the bucket.
+    if [[ -d $src/disk-images ]]; then
+      rclone copy "$src/disk-images" "$dest/updates" --include "*.dmg" \
+        --header-upload "Cache-Control: public, max-age=31536000, immutable" -q
+    fi
     rclone copy "$src" "$dest" --include "/updates/*.html" --header-upload "Cache-Control: public, max-age=3600" -q
     rclone copy "$src" "$dest" --include "/appcast.xml" --header-upload "Cache-Control: no-cache" -q
-    # A fixed address for the newest stable release (the first appcast item without a channel), for the
-    # website's download button: updates/ThUNER-latest.zip.
+    # A fixed address for the newest stable release (the first appcast item without a channel), for links
+    # that shouldn't change: updates/ThUNER-latest.zip, and updates/ThUNER-latest.dmg once it has a disk image.
     latest=$(python3 - "$src/appcast.xml" <<'PY'
 import re, sys, urllib.parse
 xml = open(sys.argv[1]).read()
@@ -62,6 +68,11 @@ PY
       rclone copyto "$src/updates/$latest" "$dest/updates/ThUNER-latest.zip" \
         --header-upload "Cache-Control: public, max-age=300" -q
       echo "Latest stable: $latest (updates/ThUNER-latest.zip)"
+      dmg=$src/disk-images/${latest%.zip}.dmg
+      if [[ -f $dmg ]]; then
+        rclone copyto "$dmg" "$dest/updates/ThUNER-latest.dmg" --header-upload "Cache-Control: public, max-age=300" -q
+        echo "Latest disk image: ${dmg:t} (updates/ThUNER-latest.dmg)"
+      fi
     fi
   )
   echo "Uploaded release files to $DOWNLOADS_BUCKET/thuner"

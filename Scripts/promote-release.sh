@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Makes a testing release everyone's: drops its Sparkle channel in the appcast, so every copy is offered it, and
-# points the website's download button at it. Then Scripts/deploy-website.sh, and commit the website repo.
+# points the website's download button at it (a disk image, made here from its zip). Then
+# Scripts/deploy-website.sh, and commit the website repo.
 #
 #   Scripts/promote-release.sh 1.3.3-beta.1
 set -euo pipefail
@@ -27,6 +28,12 @@ if not found:
     sys.exit(f"error: no {version} in {path}")
 open(path, "w").write(xml)
 PY
-Scripts/point-website.py "$VERSION" "https://idallas.com/software/thuner/updates/ThUNER-$VERSION.zip" \
+# The website's download is a disk image, made from the release's zip (testing releases don't get one).
+DMG=$WEBSITE_DIR/thuner/disk-images/ThUNER-$VERSION.dmg
+if [[ ! -f $DMG ]]; then
+  mkdir -p "${DMG:h}"
+  Scripts/make-dmg.sh "$WEBSITE_DIR/thuner/updates/ThUNER-$VERSION.zip" "$DMG"
+fi
+Scripts/point-website.py "$VERSION" "https://idallas.com/software/thuner/updates/ThUNER-$VERSION.dmg" \
   "$WEBSITE_DIR/thuner/index.html" "$WEBSITE_DIR/index.html"
 echo "Promoted $VERSION to stable. Publish with Scripts/deploy-website.sh, then commit the website changes."
