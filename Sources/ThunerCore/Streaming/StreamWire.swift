@@ -103,6 +103,11 @@ public enum StreamWire {
         }
     }
 
+    /// How a Mac is connected to the network on the way to another.
+    public enum Link: String, Codable, Sendable {
+        case wifi, wired
+    }
+
     public struct Status: Codable, Sendable, Equatable {
         public var host: String
         /// False when the sender has sharing turned off (or isn't capturing anything).
@@ -120,6 +125,8 @@ public enum StreamWire {
         public var idle: Bool?
         /// The request couldn't be answered because the stream passwords don't match.
         public var password: PasswordProblem?
+        /// How the sender reaches this listener (nil from older ThUNERs, or this Mac itself).
+        public var link: Link?
 
         public enum PasswordProblem: String, Codable, Sendable {
             /// This Mac has a stream password and the request wasn't sealed with it (none, or a different one).
@@ -128,7 +135,9 @@ public enum StreamWire {
             case notSet
         }
         public init(host: String, sharing: Bool, source: String? = nil, sampleRate: Double? = nil, framesPerPacket: Int? = nil,
-                    captureLatencyFrames: Int? = nil, echo: Double? = nil, idle: Bool? = nil, password: PasswordProblem? = nil) {
+                    captureLatencyFrames: Int? = nil, echo: Double? = nil, idle: Bool? = nil, password: PasswordProblem? = nil,
+                    link: Link? = nil) {
+            self.link = link
             self.host = host
             self.sharing = sharing
             self.source = source

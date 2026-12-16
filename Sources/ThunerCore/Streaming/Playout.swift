@@ -11,6 +11,8 @@ public struct PlayoutStats: Sendable, Equatable {
     public var late = 0
     /// Times the buffer ran dry and playback had to start over.
     public var underruns = 0
+    /// Resilient: output frames with no audio to play (lost, or waiting through a stall), what was actually heard.
+    public var missingFrames = 0
     /// Average audio waiting when the output asks for more, and what the buffer aims for.
     public var bufferedFrames = 0.0
     public var targetFrames = 0.0
@@ -28,6 +30,7 @@ public struct PlayoutStats: Sendable, Equatable {
     public var bufferedMs: Double { sampleRate > 0 ? bufferedFrames / sampleRate * 1000 : 0 }
     public var targetMs: Double { sampleRate > 0 ? targetFrames / sampleRate * 1000 : 0 }
     public var jitterMs: Double { sampleRate > 0 ? jitterFrames / sampleRate * 1000 : 0 }
+    public var missingMs: Double { sampleRate > 0 ? Double(missingFrames) / sampleRate * 1000 : 0 }
 }
 
 /// The receiving side's buffer: takes packets in and plays them out on the output's clock. Both methods are called

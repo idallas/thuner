@@ -90,6 +90,8 @@ struct StreamSimulation {
     /// Occasional big delay spikes (Wi-Fi): probability per packet, and size.
     var spikeRate = 0.0
     var spike = 0.0
+    /// Spikes stop after this many seconds (the network calming down); nil: they never do.
+    var spikesUntil: Double?
     /// Ask for lost packets again (as the receiver does for resilient), with this round trip; nil: don't.
     var resendRoundTrip: Double?
     var seconds = 60.0
@@ -136,7 +138,7 @@ struct StreamSimulation {
                 if resendRoundTrip != nil { sent[header.sequence] = (header, samples) }
                 if rng.unit() >= lossRate {
                     var delay = latency + rng.unit() * jitter
-                    if rng.unit() < spikeRate { delay += spike }
+                    if rng.unit() < spikeRate, nextSend < spikesUntil ?? .infinity { delay += spike }
                     inFlight.append((nextSend + delay, header, samples))
                 }
                 nextSend += senderPeriod
@@ -305,6 +307,98 @@ struct SplitMix {
         #expect(result.stats.targetMs < 60)
         // The first spike or two get through before the buffer has grown for them.
         #expect(result.stats.underruns + result.stats.lost < 10, "\(result.stats)")
+    }
+
+    @Test func growOnlyKeepsRoomForSpikesThatComeBack() {
+        // Quiet Wi-Fi with a 60 ms spike about once a minute (AWDL on echo, 2026-12-16): shrinking between them
+        // costs a dropout each time; grow-only pays for the first and then keeps the room.
+        let wifi = StreamSimulation(driftPPM: -30, jitter: 0.003, spikeRate: 0.00005, spike: 0.06, seconds: 600)
+        let shrinking = wifi.run(ResilientPlayout(minimumFrames: 32))
+        let growing = wifi.run(ResilientPlayout(minimumFrames: 32, adapt: .growOnly))
+        #expect(shrinking.stats.targetMs < 30, "\(shrinking.stats)")
+        #expect(growing.stats.targetMs > 60, "\(growing.stats)")
+        // Packets too late to play are faded over and counted as late.
+        #expect(shrinking.stats.late >= 6, "\(shrinking.stats)")
+        #expect(growing.stats.late <= 2, "\(growing.stats)")
+    }
+
+    @Test func adaptiveKeepsRoomWhileSpikesComeBack() {
+        let wifi = StreamSimulation(driftPPM: -30, jitter: 0.003, spikeRate: 0.00005, spike: 0.06, seconds: 600)
+        let shrinking = wifi.run(ResilientPlayout(minimumFrames: 32))
+        let adaptive = wifi.run(ResilientPlayout(minimumFrames: 32, adapt: .adaptive))
+        #expect(adaptive.stats.targetMs > 60, "\(adaptive.stats)")
+        #expect(adaptive.stats.late <= shrinking.stats.late / 2, "\(adaptive.stats) vs \(shrinking.stats)")
+    }
+
+    @Test func adaptiveComesBackDownOnceItsCalm() {
+        // Spikes for five minutes, then none (AWDL switched off, or Ethernet plugged in).
+        let calming = StreamSimulation(driftPPM: -30, jitter: 0.003, spikeRate: 0.00005, spike: 0.06, spikesUntil: 300, seconds: 1200)
+        let adaptive = calming.run(ResilientPlayout(minimumFrames: 32, adapt: .adaptive))
+        let growOnly = calming.run(ResilientPlayout(minimumFrames: 32, adapt: .growOnly))
+        #expect(adaptive.stats.targetMs < 15, "\(adaptive.stats)")
+        #expect(growOnly.stats.targetMs > 60, "\(growOnly.stats)")
+    }
+
+    @Test func adaptiveForgetsStallsAfterTenMinutes() {
+        // A few 200 ms stalls in the first minute, then 3 ms jitter: grow-only stays sized for the stalls;
+        // adaptive lets them age out.
+        let wifi = StreamSimulation(jitter: 0.003, spikeRate: 0.000_2, spike: 0.2, spikesUntil: 60, seconds: 800)
+        let adaptive = wifi.run(ResilientPlayout(minimumFrames: 32, adapt: .adaptive, history: JitterHistory()), seed: 3)
+        let growOnly = wifi.run(ResilientPlayout(minimumFrames: 32, adapt: .growOnly), seed: 3)
+        #expect(growOnly.stats.targetMs > 200, "\(growOnly.stats)")
+        #expect(adaptive.stats.targetMs < 15, "\(adaptive.stats)")
+    }
+
+    @Test func historyCoversAllButTheWorstSeconds() {
+        let history = JitterHistory(budget: 2)
+        // 600 seconds of 10 ms, three of them 300 ms.
+        for second in 0..<601 {
+            let worst = [100, 300, 500].contains(second) ? 0.3 : 0.01
+            history.note(worst, at: Double(second))
+        }
+        // Two seconds written off, the third covered.
+        #expect(history.allowance == 0.3)
+        let calmer = JitterHistory(budget: 2)
+        for second in 0..<601 { calmer.note([100, 300].contains(second) ? 0.3 : 0.01, at: Double(second)) }
+        #expect(calmer.allowance == 0.01)
+        #expect(calmer.peak == 0.3)
+    }
+
+    @Test func stallsCostOnlyTheirOwnLength() {
+        // A 300 ms stall: playback waits for the held-back audio rather than skipping past it.
+        let playout = ResilientPlayout(minimumFrames: 32)
+        var samples = [Float](repeating: 0.1, count: 256)
+        var left = [Float](repeating: 0, count: 128), right = left
+        var arrivals: [(Double, Int)] = []
+        for n in 0..<3000 {
+            let sent = Double(n) * 128 / 48_000
+            // Everything sent during the stall comes in a burst, in order, then the rest as usual.
+            let arrival = sent <= 3 ? sent + 0.001 : sent < 3.3 ? 3.3 + 0.00001 * Double(n) : max(sent + 0.001, 3.32)
+            arrivals.append((arrival, n))
+        }
+        arrivals.sort { $0.0 < $1.0 }
+        var next = 0
+        var now = 0.0
+        while now < 8 {
+            while next < arrivals.count, arrivals[next].0 <= now {
+                let n = arrivals[next].1
+                playout.receive(AudioPacketHeader(streamID: 1, sequence: UInt32(n), sampleTime: UInt64(n * 128), sampleRate: 48_000, frames: 128),
+                                samples: &samples, arrival: arrivals[next].0)
+                next += 1
+            }
+            playout.render(left: &left, right: &right, frames: 128, now: now)
+            now += 128.0 / 48_000
+        }
+        // Silent for about the stall, and nothing that came in thrown away.
+        #expect(playout.stats.late == 0, "\(playout.stats)")
+        #expect(playout.stats.missingMs > 250 && playout.stats.missingMs < 350, "\(playout.stats)")
+    }
+
+    @Test func growOnlyStartsFromWhatItLearned() {
+        let playout = ResilientPlayout(minimumFrames: 32, adapt: .growOnly, history: { let h = JitterHistory(); h.peak = 0.05; return h }())
+        let result = StreamSimulation(jitter: 0.001, seconds: 30).run(playout)
+        #expect(result.stats.targetMs > 60)
+        #expect(result.stats.underruns == 0)
     }
 
     @Test func lostPacketsAreConcealedNotFatal() {
@@ -544,5 +638,62 @@ struct SplitMix {
         let sealed = audioDatagram(frames: StreamWire.maxFramesPerPacket).withUnsafeBytes { Self.cipher.seal($0) }!
         #expect(sealed.count <= StreamWire.maxDatagram)
         #expect(StreamCipher(password: "") == nil)
+    }
+}
+
+@Suite struct StreamTraceTests {
+    @Test func linesRoundTrip() {
+        var header = AudioPacketHeader(streamID: 7, sequence: 42, sampleTime: 1_234_567_890_123, sampleRate: 48_000, frames: 128)
+        header.resent = true
+        let entry = StreamTrace.Entry(arrival: 123.456789, header: header)
+        let parsed = StreamTrace.parse(StreamTrace.columns + "\n" + StreamTrace.line(entry) + "\n")
+        #expect(parsed == [entry])
+    }
+
+    @Test func replayingACleanTracePlaysWithoutDropouts() {
+        let entries = (0..<3750).map { n in
+            StreamTrace.Entry(arrival: 1000 + Double(n) * 128 / 48_000 + 0.001,
+                              header: AudioPacketHeader(streamID: 1, sequence: UInt32(n), sampleTime: UInt64(n * 128), sampleRate: 48_000, frames: 128))
+        }
+        let result = StreamReplay.run(entries, into: ResilientPlayout(minimumFrames: 96, adapt: .adaptive))
+        #expect(result.dropouts == 0, "\(result.stats)")
+        #expect(result.averageBufferMs < 10)
+    }
+
+    /// Compares the ways the buffer can come down on recorded traces:
+    /// `STREAM_TRACES=~/Library/Caches/Thuner/stream-traces swift test --filter compareRecordedTraces`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["STREAM_TRACES"] != nil))
+    func compareRecordedTraces() throws {
+        let folder = URL(fileURLWithPath: (ProcessInfo.processInfo.environment["STREAM_TRACES"]! as NSString).expandingTildeInPath)
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "csv" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for file in files {
+            let entries = StreamTrace.parse(try String(contentsOf: file, encoding: .utf8))
+            guard entries.count > 1000 else { continue }
+            print("\n\(file.lastPathComponent): \(entries.count) packets")
+            // STREAM_BUDGETS=0,1,2,5: adaptive with each glitch budget too.
+            let budgets = (ProcessInfo.processInfo.environment["STREAM_BUDGETS"] ?? "").split(separator: ",").compactMap { Int($0) }
+            for budget in budgets {
+                let r = StreamReplay.run(entries) { ResilientPlayout(minimumFrames: 96, adapt: .adaptive, history: $0 ?? JitterHistory(budget: budget)) }
+                print(String(format: "  budget %-2d %6.0f s  buffer avg %6.1f ms, max %6.1f ms  missing %6.0f ms in %d glitches (lost %d, stalls %d, late %d)",
+                             budget, r.seconds, r.averageBufferMs, r.maxBufferMs, r.stats.missingMs, r.stats.lost + r.stats.underruns, r.stats.lost, r.stats.underruns, r.stats.late))
+            }
+            // STREAM_RAW_MARGINS=5,20,50: raw with each safety margin (ms) too.
+            let margins = (ProcessInfo.processInfo.environment["STREAM_RAW_MARGINS"] ?? "").split(separator: ",").compactMap { Double($0) }
+            for ms in margins {
+                let r = StreamReplay.run(entries) { _ in RawPlayout(targetFrames: Int(ms * 48)) }
+                print(String(format: "  raw %3.0f ms %6.0f s  buffer avg %6.1f ms, max %6.1f ms  missing %6.0f ms in %d glitches (lost %d, underruns %d, late %d)",
+                             ms, r.seconds, r.averageBufferMs, r.maxBufferMs, r.stats.missingMs, r.stats.lost + r.stats.underruns + r.stats.late, r.stats.lost, r.stats.underruns, r.stats.late))
+            }
+            for adapt in BufferAdapt.allCases {
+                let verbose = ProcessInfo.processInfo.environment["STREAM_TRACE_EVERY"].flatMap(Double.init) ?? 0
+                let r = StreamReplay.run(entries, every: verbose, progress: { t, s in
+                    print(String(format: "    %6.0f s %@ buffer %6.1f/%6.1f ms jitter %6.1f late %d lost %d underruns %d", t,
+                                 s.playing ? "playing" : "waiting", s.bufferedMs, s.targetMs, s.jitterMs, s.late, s.lost, s.underruns))
+                }) { ResilientPlayout(minimumFrames: 96, adapt: adapt, history: $0) }
+                print(String(format: "  %-9@ %6.0f s  buffer avg %6.1f ms, max %6.1f ms  missing %6.0f ms in %d glitches (lost %d, stalls %d, late %d)",
+                             adapt.rawValue, r.seconds, r.averageBufferMs, r.maxBufferMs, r.stats.missingMs, r.stats.lost + r.stats.underruns, r.stats.lost, r.stats.underruns, r.stats.late))
+            }
+        }
     }
 }

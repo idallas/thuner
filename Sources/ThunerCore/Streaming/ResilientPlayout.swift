@@ -41,8 +41,6 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
     private var peakAt = 0.0
     private var lastArrival = 0.0
     private var firstArrival: Double?
-    /// The buffer ran dry: line up afresh at the next render rather than slew all the way back.
-    private var resync = false
 
     // Steering.
     private var ratio = 1.0
@@ -76,9 +74,23 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
     /// steered as usual.
     public let outputRate: Double
 
-    public init(minimumFrames: Int, outputRate: Double = 0) {
+    /// How the buffer comes back down after growing for a spike.
+    public let adapt: BufferAdapt
+    /// What it has learned about the network. Only this playout touches it while it plays; once it has stopped,
+    /// hand it to the next playout of the same stream (`learned`).
+    public let learned: JitterHistory
+
+    /// `history`: what an earlier playout of the same stream learned (grow-only and adaptive carry on from it).
+    public init(minimumFrames: Int, outputRate: Double = 0, adapt: BufferAdapt = .quick, history: JitterHistory? = nil) {
         self.minimumFrames = max(minimumFrames, 0)
         self.outputRate = outputRate
+        self.adapt = adapt
+        learned = adapt != .quick ? history ?? JitterHistory() : JitterHistory()
+        peakLateness = switch adapt {
+        case .quick: 0
+        case .growOnly: learned.peak
+        case .adaptive: learned.allowance
+        }
         buffer = .allocate(capacity: capacity * 2)
         buffer.initialize(repeating: 0, count: capacity * 2)
         stamps = .allocate(capacity: capacity)
@@ -92,6 +104,7 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
     }
 
     public var stats: PlayoutStats { published.current }
+
 
     /// What the buffer aims for: an output buffer (plus interpolation), the jitter, and the floor.
     var targetFrames: Double {
@@ -123,7 +136,9 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
             blockStart = -.infinity
             currentMin = .infinity
             previousMin = .infinity
-            peakLateness = 0
+            // The sender stopping and starting (between sides) is the same network: the slower modes keep what they
+            // learned.
+            if adapt == .quick { peakLateness = 0 }
             firstArrival = nil
             local = PlayoutStats()
             local.method = .resilient
@@ -143,7 +158,8 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
 
         if let position = readPosition {
             if Double(end) <= position {
-                local.late += 1
+                // A resent copy can come after the original already played: that's not audio missed.
+                if !header.resent { local.late += 1 }
                 return
             }
             if Double(start) > position + Double(capacity / 2) {
@@ -173,13 +189,24 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
         // No more than the buffer could ever hold for it (one odd packet can't pin the buffer at its maximum).
         let lateness = min(max(0, transit - min(previousMin, currentMin)), 0.25)
         // Jump up to any new peak and hold it for 5 seconds (Wi-Fi hiccups tend to come back), then let it decay
-        // with a 5 second half-life.
+        // with a 5 second half-life; grow-only keeps it.
         if lateness >= peakLateness {
             peakLateness = lateness
             peakAt = arrival
-        } else if arrival - peakAt > 5 {
-            peakLateness = max(lateness, peakLateness * pow(0.5, max(arrival - lastArrival, 0) / 5))
         }
+        let elapsed = max(arrival - lastArrival, 0)
+        switch adapt {
+        case .quick:
+            if lateness < peakLateness, arrival - peakAt > 5 {
+                peakLateness = max(lateness, peakLateness * pow(0.5, elapsed / 5))
+            }
+        case .growOnly:
+            break
+        case .adaptive:
+            learned.note(lateness, at: arrival)
+            peakLateness = learned.allowance
+        }
+        if adapt != .adaptive { learned.peak = max(learned.peak, lateness) }
         lastArrival = arrival
     }
 
@@ -189,7 +216,9 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
         renderFrames = Int((Double(frames) * nominal).rounded(.up))
         framesSincePacket += renderFrames
         framesSinceLoss += renderFrames
-        guard streamID != nil, newestEnd > 0, Double(framesSincePacket) < sampleRate * 0.25 else {
+        // A Wi-Fi stall can hold everything back for half a second and then deliver it at once; only well past that
+        // has the stream stopped (the receiver closes the output after 2 s).
+        guard streamID != nil, newestEnd > 0, Double(framesSincePacket) < sampleRate * 1 else {
             // Nothing coming in: stop, and line up afresh when audio returns.
             readPosition = nil
             firstArrival = nil
@@ -205,10 +234,6 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
         }
         let target = targetFrames
         let sender = senderPosition(at: now)
-        if resync {
-            resync = false
-            readPosition = nil
-        }
         if readPosition == nil {
             readPosition = sender - target
             fillAverage = target
@@ -219,8 +244,9 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
         var position = readPosition!
         let fill = sender - position
         fillAverage += (fill - fillAverage) * min(Double(frames) / (0.3 * sampleRate), 1)
-        if abs(fill - target) > max(2 * target, sampleRate * 0.1) {
-            // Hopelessly off (a long stall): jump rather than slew.
+        if abs(fill - target) > max(2 * target, sampleRate * 0.5) {
+            // Hopelessly off: jump rather than slew. (Not after an ordinary stall: playback waits through it, and
+            // the audio held back is worth playing late rather than throwing away.)
             position = sender - target
             fillAverage = target
             integral = 0
@@ -244,27 +270,30 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
             sample(base, &l1, &r1, &present)
             sample(base + 1, &l2, &r2, &present)
             sample(base + 2, &l3, &r3, &present)
+            // Past the newest audio: the buffer ran dry (a stall). Behind it: a packet that never came.
+            let dry = !present && base + 2 >= newestEnd
             if present {
                 heldLeft = l1
                 heldRight = r1
                 gain = min(gain + 1 / 32, 1)
             } else {
                 if !wasMissing {
-                    // Past the newest audio: the buffer ran dry. Behind it: a packet that never came.
-                    if base + 2 >= newestEnd {
+                    if dry {
                         local.underruns += 1
-                        resync = true
                     } else {
                         local.lost += 1
                     }
                     framesSinceLoss = 0
                 }
                 gain = max(gain - 1 / 32, 0)
+                local.missingFrames += 1
             }
             wasMissing = !present
             left[i] = gain * hermite(l0, l1, l2, l3, t)
             right[i] = gain * hermite(r0, r1, r2, r3, t)
-            position += ratio * nominal
+            // Dry: wait here for the stalled audio rather than skip past it, so the stall costs only its own length
+            // (and the buffer comes out of it bigger by that much, which the steering then eases back down).
+            if !dry { position += ratio * nominal }
         }
         readPosition = position
         local.playing = true
@@ -299,5 +328,108 @@ public final class ResilientPlayout: Playout, @unchecked Sendable {
             left[i] = gain * heldLeft
             right[i] = gain * heldRight
         }
+    }
+}
+
+/// How the resilient buffer comes back down after a spike made it grow.
+public enum BufferAdapt: String, CaseIterable, Sendable {
+    // In the order the picker shows them.
+    /// Hold for 5 s, then halve every 5 s: right for Ethernet, where jitter is steady. On Wi-Fi it shrinks just in
+    /// time for the next spike (AWDL, 2026-12-16: 12 ms, a dropout, 77 ms, 12 ms…).
+    case quick
+    /// Cover the last 10 minutes' lateness bar the worst couple of seconds (`JitterHistory`): grows within seconds
+    /// for a pattern that keeps coming back, writes off a freak stall as a glitch, and comes back down as bad
+    /// seconds age out (AWDL off, Ethernet plugged in).
+    case adaptive
+    /// Never come down while listening (SonoBus's up-only auto): no repeat dropouts, but no recovery either.
+    case growOnly
+
+    /// The choice as the tradeoff it is (Settings → Streaming → Priority).
+    public var name: String {
+        switch self {
+        case .quick: "Lower delay"
+        case .adaptive: "Balanced"
+        case .growOnly: "Fewer glitches"
+        }
+    }
+
+    public var help: String {
+        switch self {
+        case .quick: "Shrinks the buffer a few seconds after each delay spike. Lowest delay; on Wi-Fi, more glitches."
+        case .adaptive: "Covers the last 10 minutes' delays bar the worst couple of seconds, and shrinks as the network calms down."
+        case .growOnly: "Grows the buffer for every delay spike and keeps it until you stop listening."
+        }
+    }
+}
+
+/// What the resilient buffer has learned about the network: the worst lateness in each second of audio over the
+/// last 10 minutes of it (pauses don't count). The adaptive buffer covers all but the worst few of those seconds:
+/// a glitch budget. One freak stall costs a glitch instead of pinning the buffer high for good; a pattern that
+/// keeps coming back (AWDL's ~90 ms every half second) is covered within seconds; and once the network calms down
+/// the bad seconds age out and the buffer comes back down. Updated on the render thread: no locks or allocation.
+public final class JitterHistory: @unchecked Sendable {
+    /// Seconds of audio remembered.
+    public static let window = 600
+    /// Seconds in the window the buffer needn't cover (about one glitch every 5 minutes).
+    public let budget: Int
+    /// The worst lateness seen at all (grow-only's size).
+    public internal(set) var peak = 0.0
+    /// What the adaptive buffer covers, in seconds of lateness.
+    public private(set) var allowance = 0.0
+
+    private let seconds: UnsafeMutablePointer<Double>
+    private var count = 0
+    private var next = 0
+    private var bucketStart = -Double.infinity
+    private var bucketMax = 0.0
+    private let scratch: UnsafeMutablePointer<Double>
+
+    public init(budget: Int = 2) {
+        self.budget = max(budget, 0)
+        seconds = .allocate(capacity: Self.window)
+        seconds.initialize(repeating: 0, count: Self.window)
+        scratch = .allocate(capacity: Self.window + 1)
+        scratch.initialize(repeating: 0, count: Self.window + 1)
+    }
+
+    deinit {
+        seconds.deallocate()
+        scratch.deallocate()
+    }
+
+    func note(_ lateness: Double, at time: Double) {
+        if time - bucketStart >= 1 {
+            if bucketStart.isFinite {
+                seconds[next] = bucketMax
+                next = (next + 1) % Self.window
+                count = min(count + 1, Self.window)
+            }
+            bucketStart = time
+            bucketMax = 0
+        }
+        bucketMax = max(bucketMax, lateness)
+        peak = max(peak, lateness)
+        // A second worse than the allowance: rework it now (it may need to grow); otherwise once a second.
+        if bucketMax > allowance || time == bucketStart { update() }
+    }
+
+    /// Covers every second but the worst `skip`, where skip grows with the window. A history under a minute old
+    /// covers everything (a first stall a few seconds in); after that the single worst second is always written
+    /// off, so one freak stall (the radio reconfiguring) doesn't hold the buffer up for ten minutes.
+    private func update() {
+        let skip = count < 60 || budget == 0 ? 0 : max(1, budget * count / Self.window)
+        for i in 0..<count { scratch[i] = seconds[i] }
+        var n = count
+        scratch[n] = bucketMax
+        n += 1
+        // The (skip+1)-th largest: a partial selection, skip is tiny.
+        var result = 0.0
+        for k in 0...min(skip, n - 1) {
+            var best = k
+            for j in (k + 1)..<n where scratch[j] > scratch[best] { best = j }
+            (scratch[k], scratch[best]) = (scratch[best], scratch[k])
+            result = scratch[k]
+        }
+        allowance = result
     }
 }

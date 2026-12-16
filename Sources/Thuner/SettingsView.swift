@@ -772,6 +772,12 @@ private struct StreamingSettings: View {
                         Text(ms < 1 ? "0.5 ms" : "\(Int(ms)) ms").tag(ms)
                     }
                 }
+                if model.streamMethod == .resilient {
+                    Picker("Priority", selection: $model.streamBufferAdapt) {
+                        ForEach(BufferAdapt.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    .help(model.streamBufferAdapt.help)
+                }
                 Picker("Output", selection: $model.streamOutputUID) {
                     Text("System default").tag(String?.none)
                     ForEach(model.outputDevices) { Text($0.name).tag(Optional($0.uid)) }
@@ -786,7 +792,12 @@ private struct StreamingSettings: View {
             } header: {
                 Text("Listen")
             } footer: {
-                Text(methodHelp).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    if let note = model.streamWiFiNote {
+                        Label(note, systemImage: "wifi").font(.caption).foregroundStyle(.orange)
+                    }
+                    Text(methodHelp).font(.caption).foregroundStyle(.secondary)
+                }
             }
 
         }
@@ -800,7 +811,7 @@ private struct StreamingSettings: View {
         case .raw:
             "Raw plays packets as they arrive, with just the safety margin on top of the output buffer. Lowest latency, but every late or lost packet is a dropout: use it when both Macs are on Ethernet."
         case .resilient:
-            "Resilient puts packets back in order, asks again for lost ones, grows the buffer to cover the network's measured jitter (and room for resends after a loss; it shrinks again when things calm down), follows the other Mac's clock smoothly, and fades over audio that still doesn't arrive. A few ms on Ethernet, more on Wi-Fi."
+            "Resilient puts packets back in order, asks again for lost ones, grows the buffer to cover the network's measured jitter (and room for resends after a loss), follows the other Mac's clock smoothly, and fades over audio that still doesn't arrive. A few ms on Ethernet, more on Wi-Fi. Priority sets how it trades delay for glitches after a delay spike: \"Lower delay\" shrinks the buffer again within seconds, \"Balanced\" once the network has calmed down, \"Fewer glitches\" not until you stop listening."
         }
     }
 }

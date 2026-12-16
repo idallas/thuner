@@ -278,6 +278,9 @@ final class AppModel {
     var streamMethod: StreamMethod { didSet { save(streamMethod.rawValue, "streamMethod"); applyStreamReceiver() } }
     /// Resilient's least buffer (it grows from measured jitter), 2 ms by default.
     var streamMarginMs: Double { didSet { save(streamMarginMs, "streamMarginMs"); applyStreamReceiver() } }
+    /// How resilient's buffer comes back down after a spike (adaptive by default since 2026-12-16: on Wi-Fi,
+    /// shrinking a few seconds after each spike meant a dropout at the next one).
+    var streamBufferAdapt: BufferAdapt { didSet { save(streamBufferAdapt.rawValue, "streamBufferAdapt"); applyStreamReceiver() } }
     /// Raw's safety margin beyond one output buffer, 5 ms by default: 3 ms gave several dropouts a minute even on
     /// gigabit Ethernet (2026-11-03), from the output callback's own timing rather than the network.
     var streamRawMarginMs: Double { didSet { save(streamRawMarginMs, "streamRawMarginMs"); applyStreamReceiver() } }
@@ -1335,6 +1338,7 @@ final class AppModel {
         streamMethod = StreamMethod(rawValue: d.string(forKey: "streamMethod") ?? "") ?? .resilient
         streamMarginMs = d.object(forKey: "streamMarginMs") as? Double ?? 2
         streamRawMarginMs = d.object(forKey: "streamRawMarginMs") as? Double ?? 5
+        streamBufferAdapt = BufferAdapt(rawValue: d.string(forKey: "streamBufferAdapt") ?? "") ?? .adaptive
         streamOutputUID = d.string(forKey: "streamOutputUID")
         streamOutputChannel = d.integer(forKey: "streamOutputChannel")
         inputNames = d.dictionary(forKey: "inputNames") as? [String: String] ?? [:]
@@ -1739,13 +1743,15 @@ final class AppModel {
             if streamLookingSince == nil { streamLookingSince = Date() }
             return
         }
-        let settings = AudioStreamReceiver.Settings(method: streamMethod, marginMs: streamMethodMarginMs, outputUID: streamOutputUID,
+        let settings = AudioStreamReceiver.Settings(method: streamMethod, marginMs: streamMethodMarginMs,
+                                                    adapt: streamBufferAdapt, outputUID: streamOutputUID,
                                                     outputChannel: streamOutputUID == nil ? 0 : streamOutputChannel)
         let receiver = AudioStreamReceiver(source: address, host: streamSource, settings: settings, cipher: streamCipher)
         receiver.onChange = { [weak self, weak receiver] in
             MainActor.assumeIsolated {
                 guard let self, let receiver, receiver === self.streamReceiver else { return }
                 self.streamSenderStatus = receiver.status
+                self.refreshStreamLink()
                 let other = Self.shown(receiver.status?.host ?? self.streamSource)
                 self.streamProblem = receiver.error ?? {
                     switch receiver.status?.password {
@@ -1977,14 +1983,48 @@ final class AppModel {
         process.arguments = ["-c", script, Bundle.main.bundlePath]
         do {
             try process.run()
+            UserDefaults.standard.set(true, forKey: AppWindows.relaunchingKey)
             NSApp.terminate(nil)
         } catch {
             note("Couldn't relaunch: \(error.localizedDescription)")
         }
     }
 
+    /// How this Mac reaches the stream's source (the source says how it reaches this one, in its status).
+    private(set) var streamThisLink: StreamWire.Link?
+    private var streamLinkCheckedAt = Date.distantPast
+
+    private func refreshStreamLink(force: Bool = true) {
+        guard let receiver = streamReceiver, streamSource != Self.streamThisMac else {
+            streamThisLink = nil
+            return
+        }
+        guard force || Date().timeIntervalSince(streamLinkCheckedAt) >= 30 else { return }
+        streamLinkCheckedAt = Date()
+        let link = NetworkLink.toward(receiver.sourceIP)
+        if link != streamThisLink { streamThisLink = link }
+    }
+
+    /// Which Macs in the stream are on Wi-Fi, for the Stream window and Settings: raw can't cope with it, and
+    /// resilient needs a much bigger buffer (AWDL's ~90 ms pauses, stalls of a few hundred ms).
+    var streamWiFiNote: String? {
+        guard streamReceiver != nil, streamSource != Self.streamThisMac else { return nil }
+        var onWiFi: [String] = []
+        if streamSenderStatus?.link == .wifi { onWiFi.append(Self.shown(streamSource)) }
+        if streamThisLink == .wifi { onWiFi.append("this Mac") }
+        guard !onWiFi.isEmpty else { return nil }
+        let who = onWiFi.count == 2 ? "Both Macs are" : "\(onWiFi[0].prefix(1).uppercased() + onWiFi[0].dropFirst()) is"
+        switch streamMethod {
+        case .raw:
+            return "\(who) on Wi-Fi. Raw needs Ethernet at both ends: on Wi-Fi, packets often arrive late, and each one is a dropout. Resilient rides them out."
+        case .resilient:
+            return "\(who) on Wi-Fi, so the buffer needs to be bigger (often 100–250 ms), with an occasional glitch. Ethernet for the Mac sharing its input keeps it to a few ms."
+        }
+    }
+
     private func tick() {
         let now = Date()
+        refreshStreamLink(force: false)
         if streamReceiver == nil, let since = streamLookingSince, now.timeIntervalSince(since) >= 30,
            !streamSource.isEmpty, streamSource != Self.streamThisMac {
             let away = "\(Self.shown(streamSource)) isn't on this network"

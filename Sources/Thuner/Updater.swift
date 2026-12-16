@@ -61,6 +61,11 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate, SPUUpdaterDelegate
         controller.checkForUpdates(nil)
     }
 
+    /// An update relaunching ThUNER brings its windows back.
+    nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        UserDefaults.standard.set(true, forKey: AppWindows.relaunchingKey)
+    }
+
     nonisolated func updater(_ updater: SPUUpdater, didFinishLoading appcast: SUAppcast) {
         Task { @MainActor in
             if sendsUsageStats { await UsageStats.updateCheck() }

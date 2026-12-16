@@ -49,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let panel = PanelController(model: model)
         self.panel = panel
         AppWindows.shared.openPanel = { [weak panel] in panel?.openPanel() }
-        if !model.onboardingComplete { AppWindows.shared.show(.welcome) }
+        if !model.onboardingComplete { AppWindows.shared.show(.welcome) } else { AppWindows.shared.reopenWindows() }
         MatchFileDiagnostic.runIfAsked()
         // `open Thuner.app --args -openSettingsPane streaming`: straight to a settings tab (for checking UI, or a
         // headless Mac over Screen Sharing).

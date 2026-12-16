@@ -184,6 +184,19 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
 
     // MARK: Control (main thread)
 
+    /// How this Mac reaches each listener, looked up again every 30 s (a cable plugged in or pulled).
+    private var links: [UInt32: (link: StreamWire.Link?, at: Date)] = [:]
+
+    @MainActor private func link(toward ip: in_addr) -> StreamWire.Link? {
+        if let known = links[ip.s_addr], Date().timeIntervalSince(known.at) < 30 { return known.link }
+        let link = NetworkLink.toward(ip)
+        if links[ip.s_addr]?.link != link, links[ip.s_addr] != nil || link == .wifi {
+            log.notice("Reaching \(UDP.string(ip)) over \(link?.rawValue ?? "an unknown link")")
+        }
+        links[ip.s_addr] = (link, Date())
+        return link
+    }
+
     @MainActor private func receiveControl() {
         guard let (data, sender) = UDP.receive(fd) else { return }
         let key = UDP.string(sender.sin_addr)
@@ -240,7 +253,7 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
                                                sampleRate: packetizer.map { Double($0.sampleRate) },
                                                framesPerPacket: packetizer?.framesPerPacket,
                                                captureLatencyFrames: live ? latency : nil, echo: request.sentAt,
-                                               idle: live ? idle : nil)
+                                               idle: live ? idle : nil, link: link(toward: sender.sin_addr))
                 reply(StreamWire.control(.status, status), to: sender)
             case .unsubscribe:
                 if let gone = listeners.removeValue(forKey: key) {
@@ -296,6 +309,8 @@ final class AudioStreamReceiver: @unchecked Sendable {
         var method: StreamMethod
         /// Raw: extra buffer beyond one output buffer. Resilient: the least extra buffer to keep.
         var marginMs: Double
+        /// Resilient: how the buffer comes back down after a spike.
+        var adapt = BufferAdapt.adaptive
         /// Nil for the system's default output.
         var outputUID: String?
         /// Zero-based first channel of the output pair.
@@ -319,6 +334,8 @@ final class AudioStreamReceiver: @unchecked Sendable {
     /// primary connection, so following it keeps the stream off Wi-Fi when Ethernet is plugged in.
     private let target: Mutex<sockaddr_in>
     private var sourceAddress: sockaddr_in { target.withLock { $0 } }
+    /// The address the source Mac sends from now.
+    var sourceIP: in_addr { sourceAddress.sin_addr }
     /// All of the source Mac's addresses (set from the main thread, read on the network thread).
     private let sourceAddresses = Mutex(Set<UInt32>())
 
@@ -326,6 +343,9 @@ final class AudioStreamReceiver: @unchecked Sendable {
         sourceAddresses.withLock { $0 = Set(addresses.map(\.s_addr)) }
     }
     private var fd: Int32 = -1
+    /// Packet arrivals, for comparing buffer settings afterwards
+    /// (`defaults write com.idallas.thuner recordStreamTrace -bool YES`).
+    private let trace = UserDefaults.standard.bool(forKey: "recordStreamTrace") ? StreamTraceRecorder() : nil
     private var source: DispatchSourceRead?
     private var subscribeTimer: Timer?
     private let packets = SPSCRing(slotSize: 8 + StreamWire.maxDatagram, capacity: 512)
@@ -451,6 +471,7 @@ final class AudioStreamReceiver: @unchecked Sendable {
     }
 
     @MainActor private func subscribe() {
+        trace?.flush()
         releaseOutputIfQuiet()
         retryOutputIfFailed()
         send(StreamWire.control(.subscribe, StreamWire.Subscribe(host: host, method: settings.method, sentAt: HostClock.now())),
@@ -518,6 +539,7 @@ final class AudioStreamReceiver: @unchecked Sendable {
                     guard let header = StreamWire.audioHeader(bytes), gate.admit(header) else { return }
                     if settings.debugLoss > 0, !header.resent, Double.random(in: 0..<1) < settings.debugLoss { return }
                     lastAudio.store(arrival.bitPattern, ordering: .relaxed)
+                    trace?.record(StreamTrace.Entry(arrival: arrival, header: header))
                     if settings.method == .resilient { trackLosses(header, at: arrival, socket: fd) }
                     if header.sampleRate != engineRate.load(ordering: .relaxed) {
                         engineRate.store(header.sampleRate, ordering: .relaxed)
@@ -614,7 +636,8 @@ final class AudioStreamReceiver: @unchecked Sendable {
         let rate = outputRate == sampleRate ? 0 : outputRate
         let playout: Playout = switch settings.method {
         case .raw: RawPlayout(targetFrames: marginFrames, outputRate: rate)
-        case .resilient: ResilientPlayout(minimumFrames: marginFrames, outputRate: rate)
+        case .resilient: ResilientPlayout(minimumFrames: marginFrames, outputRate: rate, adapt: settings.adapt,
+                                          history: noteLearned())
         }
         let scratch = Scratch()
         let packets = self.packets
@@ -693,7 +716,18 @@ final class AudioStreamReceiver: @unchecked Sendable {
         }
     }
 
+    /// What the resilient buffer learned about the network's spikes, kept while listening so the output closing
+    /// between sides, or restarting, doesn't start it from nothing again. Starting to listen again starts it over.
+    /// Only called once the output has stopped, so the old playout no longer touches it.
+    private var learned: JitterHistory?
+
+    @MainActor @discardableResult private func noteLearned() -> JitterHistory? {
+        if output == nil, let resilient = playout as? ResilientPlayout, resilient.adapt != .quick { learned = resilient.learned }
+        return learned
+    }
+
     @MainActor private func stopOutput() {
+        noteLearned()
         for (object, address, block) in listeners {
             var address = address
             AudioObjectRemovePropertyListenerBlock(object, &address, .main, block)
@@ -846,5 +880,34 @@ enum UDP {
         var buffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
         let text = inet_ntop(AF_INET, &ip, &buffer, socklen_t(INET_ADDRSTRLEN)).map { String(cString: $0) } ?? "?"
         return "\(text):\(UInt16(bigEndian: address.sin_port))"
+    }
+}
+
+/// Writes stream packet arrivals to `~/Library/Caches/Thuner/stream-traces/<date>.csv` (see `StreamTrace`).
+/// Recorded on the network thread, written out once a second from the main thread.
+final class StreamTraceRecorder: Sendable {
+    private let pending = Mutex<[StreamTrace.Entry]>([])
+    private let file: Mutex<FileHandle?>
+    let url: URL
+
+    init() {
+        let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Thuner/stream-traces", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withFullDate, .withTime])
+        url = folder.appendingPathComponent("\(stamp).csv")
+        FileManager.default.createFile(atPath: url.path, contents: Data((StreamTrace.columns + "\n").utf8))
+        file = Mutex(try? FileHandle(forWritingTo: url))
+        _ = try? file.withLock { try $0?.seekToEnd() }
+        ThunerLogger("stream").notice("Recording the stream's packet arrivals to \(self.url.path)")
+    }
+
+    func record(_ entry: StreamTrace.Entry) { pending.withLock { $0.append(entry) } }
+
+    func flush() {
+        let entries = pending.withLock { list -> [StreamTrace.Entry] in defer { list.removeAll(keepingCapacity: true) }; return list }
+        guard !entries.isEmpty else { return }
+        let text = entries.map(StreamTrace.line).joined(separator: "\n") + "\n"
+        file.withLock { try? $0?.write(contentsOf: Data(text.utf8)) }
     }
 }

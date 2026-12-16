@@ -5,9 +5,16 @@ import SwiftUI
 /// scene, so it can't use openWindow; opening these directly works from anywhere.
 @MainActor
 final class AppWindows: NSObject, NSWindowDelegate {
-    enum Kind {
+    enum Kind: String {
         case settings, history, about, welcome, stream, activity
     }
+
+    /// The windows that come back at launch if they were open at quit (not Settings, About or the tour).
+    static let reopenable: [Kind] = [.history, .stream, .activity]
+    private static let openKey = "openWindows"
+    /// Set when ThUNER restarts itself (an update, Relaunch ThUNER): its windows come back whatever macOS's
+    /// "Close windows when quitting an application" says, since nobody chose to quit.
+    nonisolated static let relaunchingKey = "reopenWindowsAfterRelaunch"
 
     static let shared = AppWindows()
     var model: AppModel?
@@ -15,15 +22,42 @@ final class AppWindows: NSObject, NSWindowDelegate {
     var openPanel: () -> Void = {}
     private var windows: [Kind: NSWindow] = [:]
 
-    func show(_ kind: Kind) {
+    func show(_ kind: Kind, activate: Bool = true) {
         guard let model else { return }
         let window = windows[kind] ?? make(kind, model: model)
         windows[kind] = window
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        if activate {
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            window.orderFront(nil)
+        }
+        saveOpenWindows()
         // Settings opens with nothing selected: otherwise its first text field (the stream password, an input's
         // name) takes the cursor and the pane scrolls down to it.
         if kind == .settings || kind == .stream || kind == .activity { DispatchQueue.main.async { window.makeFirstResponder(nil) } }
+    }
+
+    /// Reopens the windows that were open when ThUNER last quit, behind whatever's in front: when macOS keeps
+    /// windows on quit (System Settings → Desktop & Dock → "Close windows when quitting an application" off), or
+    /// after ThUNER restarted itself.
+    func reopenWindows() {
+        let defaults = UserDefaults.standard
+        let relaunched = defaults.bool(forKey: Self.relaunchingKey)
+        defaults.removeObject(forKey: Self.relaunchingKey)
+        guard relaunched || defaults.bool(forKey: "NSQuitAlwaysKeepsWindows") else {
+            defaults.removeObject(forKey: Self.openKey)
+            return
+        }
+        let open = Set(defaults.stringArray(forKey: Self.openKey) ?? [])
+        for kind in Self.reopenable where open.contains(kind.rawValue) { show(kind, activate: false) }
+    }
+
+    /// Kept up to date as windows open and close rather than written at quit, so a crash or a forced quit
+    /// remembers them too. Quitting doesn't close windows, so what's here at quit is what was open.
+    private func saveOpenWindows() {
+        let open = Self.reopenable.filter { windows[$0] != nil }.map(\.rawValue)
+        UserDefaults.standard.set(open, forKey: Self.openKey)
     }
 
     /// Settings, on a particular tab.
@@ -134,6 +168,7 @@ final class AppWindows: NSObject, NSWindowDelegate {
                 guard let self, self.windows[kind] === window, !window.isVisible else { return }
                 self.windows[kind] = nil
                 window.contentViewController = nil
+                self.saveOpenWindows()
             }
         }
         guard notification.object as? NSWindow === windows[.welcome], let model, !model.onboardingComplete else { return }

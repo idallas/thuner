@@ -87,6 +87,17 @@ struct StreamWindowView: View {
                 if let problem = model.streamProblem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
+                if let note = model.streamWiFiNote {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(note, systemImage: "wifi")
+                            .foregroundStyle(model.streamMethod == .raw ? .orange : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if model.streamMethod == .raw {
+                            Button("Use Resilient") { model.streamMethod = .resilient }
+                        }
+                    }
+                }
                 // In a hosting view of its own: its numbers change ten times a second, and each change made SwiftUI
                 // lay out the whole window again (a fifth of a core). The window only hears about its height.
                 IsolatedView(content: StreamMeter(model: model), height: $meterHeight)
@@ -112,6 +123,15 @@ struct StreamWindowView: View {
                 .fixedSize()
                 .controlSize(.small)
                 .help(model.streamMethod == .raw ? "Safety margin on top of the output buffer" : "The least buffer it keeps")
+                if model.streamMethod == .resilient {
+                    Picker("Priority", selection: $model.streamBufferAdapt) {
+                        ForEach(BufferAdapt.allCases, id: \.self) { Text($0.name).tag($0) }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .controlSize(.small)
+                    .help(model.streamBufferAdapt.help)
+                }
             }
         }
     }
