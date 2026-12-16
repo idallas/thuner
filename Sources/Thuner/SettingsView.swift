@@ -745,11 +745,21 @@ private struct StreamingSettings: View {
                 Toggle("Share this Mac's input with other ThUNERs", isOn: $model.streamSharing)
                 if model.streamSharing {
                     LabeledContent("Listening now", value: model.streamListeners.isEmpty ? "Nobody" : model.streamListeners.joined(separator: ", "))
+                    if model.selectedDevice != nil {
+                        LabeledContent("Boost") {
+                            HStack {
+                                Slider(value: $model.streamGainDB, in: 0...StreamGain.maxDB, step: 1)
+                                Text(model.streamGainDB == 0 ? "None" : "+\(Int(model.streamGainDB)) dB")
+                                    .monospacedDigit()
+                                    .frame(width: 52, alignment: .trailing)
+                            }
+                        }
+                    }
                 }
             } header: {
                 Text("Share")
             } footer: {
-                Text("Sends the input ThUNER is listening to (\(model.selectedDevice?.name ?? "the default input")) as uncompressed audio, only to ThUNERs on your network that ask for it. Stops while listening is paused.")
+                Text("Sends the input ThUNER is listening to (\(model.selectedInputName ?? model.selectedDevice?.name ?? "the default input")) as uncompressed audio, only to ThUNERs on your network that ask for it. Stops while listening is paused.\(model.streamSharing && model.selectedDevice != nil ? " Boost makes this input louder for listeners (a turntable at line level is about 12 dB quieter than Apple Music or Spotify); the loudest moments are softened instead of clipping, and ThUNER's own listening isn't changed. Each input keeps its own." : "")")
                     .font(.caption).foregroundStyle(.secondary)
             }
 

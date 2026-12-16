@@ -28,9 +28,10 @@ final class AppModel {
             // A channel pair picked for one interface means nothing on another.
             if firstChannel != 0, oldValue != inputDeviceUID { firstChannel = 0 } else { restartCapture() }
             gate.thresholdDB = silenceThresholdDB
+            applyStreamGain()
         }
     }
-    var firstChannel: Int { didSet { save(firstChannel, "firstChannel"); restartCapture() } }
+    var firstChannel: Int { didSet { save(firstChannel, "firstChannel"); restartCapture(); applyStreamGain() } }
     var thresholdDB: Double { didSet { save(thresholdDB, "thresholdDB"); gate.thresholdDB = silenceThresholdDB } }
     /// The other ThUNER to give way to while it plays (nil: no one). Saved as "" for no one, so a copy from before
     /// "Defer to" can tell it was never set (see `migratingSecondary`).
@@ -629,7 +630,7 @@ final class AppModel {
 
     let updater = Updater()
 
-    private(set) var devices: [AudioInputDevice] = []
+    private(set) var devices: [AudioInputDevice] = [] { didSet { if devices != oldValue { applyStreamGain() } } }
     private(set) var levelDB: Double = -160
     /// Whether the menu bar icon is a meter now (playing, with the animation on). Only this decides the icon's
     /// image, so the image changes when metering starts or stops, never as the needle moves.
@@ -1173,6 +1174,29 @@ final class AppModel {
         }
     }
 
+    /// A boost for each input's stream, in dB (`StreamGain`: up to +18, softly limited under full scale), by the
+    /// same key as `inputNames`: a turntable at line level comes in 10–12 dB below mastered music. Only what's
+    /// shared gets louder, not what ThUNER listens to. Over SSH:
+    /// `defaults write com.idallas.thuner streamGains -dict-add '<uid>#2' -float 12`.
+    var streamGains: [String: Double] {
+        didSet {
+            save(streamGains, "streamGains")
+            applyStreamGain()
+        }
+    }
+
+    /// The selected input's stream gain (0 for System Audio or no input).
+    var streamGainDB: Double {
+        get { selectedDevice.map { streamGains[Self.inputKey($0, first: firstChannel)] ?? 0 } ?? 0 }
+        set {
+            guard let device = selectedDevice else { return }
+            let value = min(max(newValue.rounded(), 0), StreamGain.maxDB)
+            streamGains[Self.inputKey(device, first: firstChannel)] = value == 0 ? nil : value
+        }
+    }
+
+    private func applyStreamGain() { streamSender.gainDB = streamGainDB }
+
     private static func inputKey(_ device: AudioInputDevice, first: Int) -> String {
         "\(device.uid)#\(device.inputChannels <= 2 ? 0 : first)"
     }
@@ -1342,6 +1366,7 @@ final class AppModel {
         streamOutputUID = d.string(forKey: "streamOutputUID")
         streamOutputChannel = d.integer(forKey: "streamOutputChannel")
         inputNames = d.dictionary(forKey: "inputNames") as? [String: String] ?? [:]
+        streamGains = (d.dictionary(forKey: "streamGains") ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue }
         // Set over SSH on a headless Mac (`defaults write com.idallas.thuner streamPassword …`): move it into the
         // Keychain and out of the readable preferences.
         if let typed = d.string(forKey: "streamPassword") {
@@ -1419,6 +1444,7 @@ final class AppModel {
 
         capture.streamSink = streamSender
         streamSender.sharing = streamSharing
+        applyStreamGain()
         streamCipher = StreamCipher(password: streamPassword)
         streamSender.cipher = streamCipher
         // A stream request from an address we don't know may be a known Mac with a new lease (seen 2026-11-16: the

@@ -16,6 +16,12 @@ public final class Packetizer: @unchecked Sendable {
     private let largestAppend = Atomic<Int>(0)
     public func takeLargestAppend() -> Int { largestAppend.exchange(0, ordering: .relaxed) }
 
+    /// The stream gain's multiplier as a Float bit pattern (1: none); set from any thread, read on the capture's.
+    private let gainBits = Atomic<UInt32>(Float(1).bitPattern)
+    /// Boosts what's sent by `dB` (0…`StreamGain.maxDB`), through `StreamGain`'s soft limiter.
+    public func setGain(dB: Double) { gainBits.store(StreamGain.linear(dB: dB).bitPattern, ordering: .relaxed) }
+    public var gain: Float { Float(bitPattern: gainBits.load(ordering: .relaxed)) }
+
     private let staging: UnsafeMutablePointer<Float>
     private var staged = 0
     private var sequence: UInt32 = 0
@@ -64,11 +70,19 @@ public final class Packetizer: @unchecked Sendable {
         }
         var finished = 0
         var i = 0
+        let gain = self.gain
         while i < frames {
             let n = min(frames - i, framesPerPacket - staged)
-            for j in 0..<n {
-                staging[(staged + j) * 2] = left[i + j]
-                staging[(staged + j) * 2 + 1] = right[i + j]
+            if gain == 1 {
+                for j in 0..<n {
+                    staging[(staged + j) * 2] = left[i + j]
+                    staging[(staged + j) * 2 + 1] = right[i + j]
+                }
+            } else {
+                for j in 0..<n {
+                    staging[(staged + j) * 2] = StreamGain.apply(left[i + j], gain: gain)
+                    staging[(staged + j) * 2 + 1] = StreamGain.apply(right[i + j], gain: gain)
+                }
             }
             staged += n
             i += n

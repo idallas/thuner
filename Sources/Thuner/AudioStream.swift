@@ -52,6 +52,19 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
         /// Packets listeners asked for again, for the sending thread.
         var resends: [(address: sockaddr_in, sequences: [UInt32])] = []
         var cipher: StreamCipher?
+        var gainDB = 0.0
+    }
+
+    /// The stream gain for the input being shared, in dB (0: none; see `StreamGain`). Main thread.
+    var gainDB = 0.0 {
+        didSet {
+            guard gainDB != oldValue else { return }
+            let packetizer = shared.withLock { state -> Packetizer? in
+                state.gainDB = gainDB
+                return state.packetizer
+            }
+            packetizer?.setGain(dB: gainDB)
+        }
     }
 
     /// The stream password's cipher, if one is set: everything to and from listeners is sealed with it, and
@@ -126,11 +139,13 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
     // MARK: StreamSink (capture threads)
 
     func attach(_ packetizer: Packetizer?, source: String?, latencyFrames: Int) {
-        shared.withLock {
+        let gainDB = shared.withLock {
             $0.packetizer = packetizer
             $0.source = source
             $0.latencyFrames = latencyFrames
+            return $0.gainDB
         }
+        packetizer?.setGain(dB: gainDB)
         ready.signal()
     }
 
@@ -172,7 +187,10 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
                 lastLevels = now
                 let peak = levels.take()
                 levelsQuiet = max(peak.left, peak.right) <= -60
-                let message = StreamWire.control(.levels, StreamWire.Levels(left: peak.left.rounded(), right: peak.right.rounded()))
+                // What listeners hear: the input's peaks with the stream gain added.
+                let gain = shared.withLock { $0.gainDB }
+                let left = StreamGain.meterDB(peak.left, gainDB: gain), right = StreamGain.meterDB(peak.right, gainDB: gain)
+                let message = StreamWire.control(.levels, StreamWire.Levels(left: left.rounded(), right: right.rounded()))
                 message.withUnsafeBytes { send($0, to: targets) }
             }
         }
