@@ -79,7 +79,7 @@ final class ActivityStore: @unchecked Sendable {
     private var trimTimer: DispatchSourceTimer?
 
     static let url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Thuner", isDirectory: true)
+        .appendingPathComponent(Demo.folderName, isDirectory: true)
         .appendingPathComponent("activity.jsonl")
 
     /// Reads the file (once, at launch), puts what's in it before anything logged so far, trims, and starts the
@@ -99,7 +99,7 @@ final class ActivityStore: @unchecked Sendable {
             pendingForUI.removeAll()
             lock.unlock()
             trimLocked(rewrite: true)
-            DispatchQueue.main.async { ActivityFeed.shared.entries = self.snapshot() }
+            DispatchQueue.main.async { self.resetFeed() }
         }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 3600, repeating: 3600)
@@ -108,9 +108,9 @@ final class ActivityStore: @unchecked Sendable {
         trimTimer = timer
     }
 
-    func add(_ level: ActivityLog.Level, category: String, message: String, isError: Bool = false) {
+    func add(_ level: ActivityLog.Level, category: String, message: String, isError: Bool = false, date: Date = Date()) {
         lock.lock()
-        let entry = ActivityLog.Entry(id: nextID, date: Date(), level: level, category: category, message: message, isError: isError)
+        let entry = ActivityLog.Entry(id: nextID, date: date, level: level, category: category, message: message, isError: isError)
         nextID += 1
         entries.append(entry)
         pendingForUI.append(entry)
@@ -128,6 +128,17 @@ final class ActivityStore: @unchecked Sendable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in flushToFeed() }
         }
         onEntry?(entry)
+    }
+
+    /// The feed starts from everything so far. What's waiting for the next batch is in that already: drop it, or
+    /// lines logged during launch showed twice.
+    @MainActor
+    private func resetFeed() {
+        lock.lock()
+        let all = entries
+        pendingForUI.removeAll()
+        lock.unlock()
+        ActivityFeed.shared.entries = all
     }
 
     /// Everything kept, oldest first.

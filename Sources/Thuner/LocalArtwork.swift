@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 /// Tuneshine and other Macs can all load them by address like any other cover.
 enum LocalArtwork {
     static var folder: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Thuner/artwork")
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("\(Demo.folderName)/artwork")
     }
 
     /// Keeps this many covers; older ones go.

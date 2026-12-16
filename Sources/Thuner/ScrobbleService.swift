@@ -51,7 +51,7 @@ struct ScrobbleQueue {
 
     init(fileName: String) {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Thuner", isDirectory: true)
+            .appendingPathComponent(Demo.folderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         url = support.appendingPathComponent(fileName)
         if let data = try? Data(contentsOf: url) {

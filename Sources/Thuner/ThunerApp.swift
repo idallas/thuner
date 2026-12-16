@@ -30,6 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Demo mode under the real bundle ID would read and change the real settings: refuse.
+        if Demo.isOn, !Demo.isSafe {
+            let alert = NSAlert()
+            alert.messageText = "Demo mode needs its own copy of ThUNER"
+            alert.informativeText = "Make one with Scripts/demo.sh, which gives it its own bundle ID and settings."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         // The activity log first, so what launch says goes after what the last run said.
         ActivityStore.shared.load()
         let model = AppModel()
@@ -53,6 +62,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["openActivityWindow"] != nil {
             AppWindows.shared.show(.activity)
+        }
+        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["openHistoryWindow"] != nil {
+            AppWindows.shared.show(.history)
         }
         if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["openAboutWindow"] != nil {
             AppWindows.shared.show(.about)

@@ -1098,6 +1098,7 @@ final class AppModel {
 
     /// Turns the mic on or off to match `micOffReason`.
     private func updateCapture() {
+        if Demo.isOn { return }
         let shouldBeOff = micOffReason != nil
         if shouldBeOff, !micSuspended {
             micSuspended = true
@@ -1444,7 +1445,7 @@ final class AppModel {
             self?.logger.notice("Cover from \(source.rawValue) itself (not in Apple's catalogue search)")
             return self?.localArtworkURL(name)
         }
-        players.start()
+        if !Demo.isOn { players.start() }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateControllablePlayer() }
@@ -1457,7 +1458,7 @@ final class AppModel {
             players.receivedNowPlaying(report)
         }
         PlayerControl.remote = { [weak self] command in self?.nowPlaying.send(command) ?? false }
-        if useNowPlaying { nowPlaying.start() }
+        if useNowPlaying, !Demo.isOn { nowPlaying.start() }
 
         tuneshineBrowser.onChange = { [weak self] in
             guard let self else { return }
@@ -1473,11 +1474,54 @@ final class AppModel {
         }
 
         applyFloatingCover()
+        if Demo.isOn {
+            stageDemo()
+            return
+        }
         Task { await refreshLastFMStatus() }
         if onboardingComplete {
             startNetwork()
             startListeningAfterPlayerCheck()
         }
+    }
+
+    /// Demo mode (`Demo`): a made-up history and stream sessions, and a made-up record playing, confirmed by two
+    /// made-up Shazam matches the way a real one is. Nothing is listened to, sent or saved anywhere but the demo
+    /// copy's own folder.
+    private func stageDemo() {
+        let now = Date()
+        history = Demo.history(now: now)
+        onboardingComplete = true
+        // A morning's activity, as the log would have it.
+        func line(_ minutesAgo: Double, _ category: String, _ text: String) {
+            let date = now.addingTimeInterval(-minutesAgo * 60)
+            ActivityStore.shared.add(.activity, category: category, message: text, date: date)
+            log.insert(LogEntry(date: date, text: text), at: 0)
+        }
+        line(60 * 5, "players", "Bandcamp: Ada Varga – Grass Under Snow")
+        line(60 * 5 - 3, "lastfm", "Scrobbled Ada Varga – Grass Under Snow to Last.fm")
+        line(60 * 3, "players", "Spotify: Okafor & the Lanterns – Sodium Light")
+        line(60 * 3 - 3, "lastfm", "Not scrobbling Okafor & the Lanterns – Sodium Light: already on Last.fm")
+        line(75, "players", "Apple Music: Juniper Hale – Static Bloom")
+        line(66, "players", "Apple Music stopped; the mic stays off until you click Listen")
+        line(19, "app", "Listening to Living room")
+        line(18.5, "match", "Match: The Marlow Quartet – Night Ferry at 0:21 of 5:12")
+        line(18.3, "match", "Match: The Marlow Quartet – Night Ferry at 0:35 of 5:12")
+        line(18.3, "app", "Showing The Marlow Quartet – Night Ferry")
+        line(13, "lastfm", "Scrobbled The Marlow Quartet – Night Ferry to Last.fm")
+        line(9, "app", "A short gap: new track? Asking again in 10 s")
+        line(8.6, "app", "Showing The Marlow Quartet – Breakwater")
+        line(3, "lastfm", "Last.fm didn't answer; The Marlow Quartet – Breakwater is queued")
+        line(0.8, "app", "A short gap: new track? Asking again in 10 s")
+        line(0.5, "match", "Match: The Marlow Quartet – Harbour Lights at 0:10 of 4:08")
+        let track = Demo.track(Demo.playing)
+        _ = machine.audioStarted(at: now.addingTimeInterval(-40))
+        let first = MatchObservation(track: track, offset: 10, observedAt: now.addingTimeInterval(-30))
+        _ = machine.handle(.match(first), at: first.observedAt)
+        let second = MatchObservation(track: track, offset: 24, observedAt: now.addingTimeInterval(-16))
+        line(0.27, "match", "Match: The Marlow Quartet – Harbour Lights at 0:24 of 4:08")
+        perform(machine.handle(.match(second), at: second.observedAt))
+        levelDB = -18
     }
 
     /// Asks the players what's already playing before the mic starts, so a track playing at launch is followed
@@ -1797,7 +1841,7 @@ final class AppModel {
 
     nonisolated private static var streamLogURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Thuner/stream-log.json")
+            .appendingPathComponent("\(Demo.folderName)/stream-log.json")
     }
 
     private func saveStreamLog() {
@@ -2611,7 +2655,7 @@ final class AppModel {
 
     nonisolated private static var historyURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Thuner/history.json")
+            .appendingPathComponent("\(Demo.folderName)/history.json")
     }
 
     /// Serial, so saves land in the order they were made and an older snapshot never overwrites a newer one.
@@ -2720,6 +2764,7 @@ final class AppModel {
         pushRetry = nil
         clearRetry = nil
         note("Showing \(track.displayName)")
+        if Demo.isOn { return }
         lastHeartbeat = Date()
         peers.send(.push, defersTo: deferTo,
                    nowPlaying: activePlayer.map { $0.notMusic && $0.track.isSameSong(as: track) } == true ? nil : track)

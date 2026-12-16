@@ -70,7 +70,7 @@ actor LastFM: ScrobbleService {
 
     init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Thuner", isDirectory: true)
+            .appendingPathComponent(Demo.folderName, isDirectory: true)
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         queueURL = support.appendingPathComponent("scrobble-queue.json")
         // A key entered in Settings wins; otherwise use the one built into the app (Scripts/build-app.sh), so
@@ -251,7 +251,7 @@ actor LastFM: ScrobbleService {
 
 /// Small generic-password Keychain wrapper for Codable values.
 enum Keychain {
-    private static let service = "com.idallas.thuner"
+    private static let service = Demo.keychainService
 
     static func read<T: Decodable>(_ type: T.Type, account: String) -> T? {
         let query: [String: Any] = [
