@@ -113,7 +113,7 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
     private static func displayable(_ host: String) -> String {
         String(String.UnicodeScalarView(host.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.prefix(63)))
     }
-    private let host = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    private let host = MacName.shown
     private let log = ThunerLogger("stream")
 
     func start() {
@@ -434,7 +434,7 @@ final class AudioStreamReceiver: @unchecked Sendable {
 
     /// Subscribed and the sender is sharing, but nothing's playing, so the output is closed. Main thread.
     @MainActor var isQuiet: Bool { fd >= 0 && output == nil && error == nil && status?.sharing == true }
-    private let host = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    private let host = MacName.shown
     private let network = DispatchQueue(label: "com.idallas.thuner.stream-receive", qos: .userInteractive)
     private let log = ThunerLogger("stream")
 

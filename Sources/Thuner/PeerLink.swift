@@ -57,7 +57,7 @@ final class PeerLink: NSObject, @unchecked Sendable {
     private var peerHosts: [String: String] = [:]
 
     private let instance = UUID().uuidString
-    private let host = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
+    private let host = MacName.shown
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
     private let log = ThunerLogger("peers")

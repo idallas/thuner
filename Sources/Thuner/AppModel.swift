@@ -524,9 +524,8 @@ final class AppModel {
     /// Addresses for the web display: this Mac's .local name (for other devices) and localhost.
     var webDisplayURL: URL {
         if webDisplayLocalOnly { return URL(string: "http://localhost:\(WebDisplayServer.defaultPort)/")! }
-        let host = ProcessInfo.processInfo.hostName
-        let name = host.hasSuffix(".local") ? host : (host.contains(".") ? host : host + ".local")
-        return URL(string: "http://\(name):\(WebDisplayServer.defaultPort)/")!
+        guard let local = MacName.local else { return URL(string: "http://localhost:\(WebDisplayServer.defaultPort)/")! }
+        return URL(string: "http://\(local).local:\(WebDisplayServer.defaultPort)/")!
     }
 
     /// What to give Web Scrobbler as its Webhook's API URL. The browser is on this Mac, so localhost.
@@ -804,7 +803,7 @@ final class AppModel {
     /// A copy from before "Defer to" that was a secondary Mac: it defers to the first old-style primary it hears.
     @ObservationIgnored private var migratingSecondary = false
     /// This Mac's names, as other ThUNERs may give them: computer name, then host name.
-    private static let myNames = [Host.current().localizedName, ProcessInfo.processInfo.hostName].compactMap { $0 }
+    private static let myNames = [MacName.computer, MacName.local].compactMap { $0 }
 
     /// Who this Mac gives way to right now: the Mac whose stream it plays, else the one chosen in Settings.
     var deferral: Deferral {
