@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Makes a testing release everyone's: drops its Sparkle channel in the appcast, so every copy is offered it, and
-# points the website's download button at it (a disk image, made here from its zip). Then
-# Scripts/deploy-website.sh, and commit the website repo.
+# makes its disk image from its zip (the website's download). Then Scripts/deploy-website.sh, which uploads it and
+# points the Stoop page's download button at it (STOOP_SITE), and commit the website repo. The old static pages
+# in WEBSITE_DIR are pointed at it too.
 #
 #   Scripts/promote-release.sh 1.3.3-beta.1
 set -euo pipefail
@@ -36,4 +37,5 @@ if [[ ! -f $DMG ]]; then
 fi
 Scripts/point-website.py "$VERSION" "https://idallas.com/software/thuner/updates/ThUNER-$VERSION.dmg" \
   "$WEBSITE_DIR/thuner/index.html" "$WEBSITE_DIR/index.html"
-echo "Promoted $VERSION to stable. Publish with Scripts/deploy-website.sh, then commit the website changes."
+echo "Promoted $VERSION to stable. Publish with Scripts/deploy-website.sh (which also points the Stoop page's"
+echo "download button at the disk image, with STOOP_SITE set), then commit the website changes."

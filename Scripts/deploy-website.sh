@@ -72,6 +72,13 @@ PY
       if [[ -f $dmg ]]; then
         rclone copyto "$dmg" "$dest/updates/ThUNER-latest.dmg" --header-upload "Cache-Control: public, max-age=300" -q
         echo "Latest disk image: ${dmg:t} (updates/ThUNER-latest.dmg)"
+        # The page people download from is on the Stoop site: point its button at this disk image, now that
+        # it's uploaded (with STOOP_SITE set; the token as Scripts/point-stoop-page.py says).
+        if [[ -n ${STOOP_SITE:-} ]]; then
+          STOOP_SITE=$STOOP_SITE STOOP_PAGE=${STOOP_PAGE:-/software/thuner} \
+            STOOP_KEYCHAIN_ITEM=${STOOP_KEYCHAIN_ITEM:-stoop-mcp} \
+            Scripts/point-stoop-page.py "${STOOP_PAGE:-/software/thuner}/updates/${dmg:t}"
+        fi
       fi
     fi
   )

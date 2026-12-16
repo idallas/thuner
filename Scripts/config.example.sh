@@ -33,3 +33,11 @@
 # DOWNLOADS_OP_ITEM=${DOWNLOADS_OP_ITEM:-op://agents/DreamObjects my-downloads}
 # DOWNLOADS_KEYS=${DOWNLOADS_KEYS:-$HOME/.config/dreamobjects/my-downloads}
 # DOWNLOADS_ENDPOINT=${DOWNLOADS_ENDPOINT:-https://s3.us-east-005.dream.io}
+
+# A Stoop site whose page has the download button (a Links item with the event "Download ThUNER"): after
+# uploading a stable release's disk image, Scripts/deploy-website.sh points the button at it through the site
+# API. The token (Admin → Settings → API tokens, "Write pages", may be limited to the page's section) comes from
+# STOOP_TOKEN, else the login keychain item named here (security add-generic-password -s stoop-mcp -a … -w).
+# STOOP_SITE=${STOOP_SITE:-https://example.com}
+# STOOP_PAGE=${STOOP_PAGE:-/software/thuner}
+# STOOP_KEYCHAIN_ITEM=${STOOP_KEYCHAIN_ITEM:-stoop-mcp}
