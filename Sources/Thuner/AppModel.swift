@@ -119,7 +119,8 @@ final class AppModel {
     /// Scrobbling, as far as the source playing is concerned: on in Settings, a service connected, not paused,
     /// and the source not switched off.
     var scrobbleButtonOn: Bool {
-        canScrobble && !playingNotMusic && !radioMode && (currentScrobbleSource.map(scrobbleSources.allows) ?? true)
+        // Demo mode has no scrobbling service, but its screenshots should show the button as most people see it.
+        (canScrobble || Demo.isOn) && !playingNotMusic && !radioMode && (currentScrobbleSource.map(scrobbleSources.allows) ?? true)
     }
     var scrobbleButtonHelp: String {
         guard canScrobble else { return "Set up scrobbling in Settings → Scrobbling" }

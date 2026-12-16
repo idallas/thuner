@@ -570,7 +570,7 @@ private struct QuickToggles: View {
             QuickToggle(title: "Scrobble", symbol: "music.note.list", isOn: model.scrobbleButtonOn, help: model.scrobbleButtonHelp) {
                 model.toggleScrobble()
             }
-            .disabled(!model.canScrobble || model.playingNotMusic)
+            .disabled(!(model.canScrobble || Demo.isOn) || model.playingNotMusic)
             QuickToggle(title: "Cover", symbol: "rectangle.on.rectangle", isOn: model.showFloatingCover,
                         help: model.showFloatingCover ? "Hide the floating cover" : "Show the floating cover") {
                 model.showFloatingCover.toggle()

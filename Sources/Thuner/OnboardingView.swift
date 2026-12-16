@@ -129,7 +129,7 @@ struct OnboardingView: View {
                 if !model.otherThuners.isEmpty {
                     Divider().padding(.vertical, 4)
                     Text("Also found ThUNER on \(model.otherThuners.joined(separator: ", ")).")
-                    DeferPicker(model: model)
+                    DeferPicker(model: model).fixedSize()
                     Text("While that Mac plays, this one leaves the Tuneshine and scrobbling to it. Playing another Mac's stream does this by itself.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
