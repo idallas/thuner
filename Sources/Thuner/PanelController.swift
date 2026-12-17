@@ -178,6 +178,9 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         panel.makeKey()
+        // No control starts with keyboard focus: with Keyboard navigation on (System Settings → Keyboard), AppKit
+        // gave the first button (Unmute, Open Privacy Settings…) a focus ring, which looked like it was selected.
+        panel.makeFirstResponder(nil)
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.12
             panel.animator().alphaValue = 1
@@ -261,6 +264,7 @@ final class PanelController: NSObject, NSWindowDelegate {
                 self.anchoredTopLeft = topLeft
                 self.panel.level = .popUpMenu
                 self.panel.makeKey()
+                self.panel.makeFirstResponder(nil)
                 self.startClosingOnOutsideClicks()
             }
         })

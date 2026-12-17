@@ -53,7 +53,10 @@ struct HistoryView: View {
             }
             .contextMenu(forSelectionType: PlayHistory.Entry.ID.self) { ids in
                 Button("Copy as Text") { copy(rows.filter { ids.contains($0.id) }) }
+                Divider()
+                Button(ids.count == 1 ? "Delete Play" : "Delete \(ids.count) Plays", role: .destructive) { delete(ids) }
             }
+            .onDeleteCommand { delete(selection) }
 
             Divider()
             HStack {
@@ -71,6 +74,13 @@ struct HistoryView: View {
         }
         .frame(minWidth: 720, minHeight: 360)
         .onChange(of: range) { selection.removeAll() }
+    }
+
+    /// Deletes plays (the right-click menu, or the Delete key with rows selected). What was scrobbled stays scrobbled.
+    private func delete(_ ids: Set<PlayHistory.Entry.ID>) {
+        guard !ids.isEmpty else { return }
+        model.deleteHistory(ids)
+        selection.subtract(ids)
     }
 
     // MARK: Data

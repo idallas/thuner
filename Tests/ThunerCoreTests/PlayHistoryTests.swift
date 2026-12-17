@@ -26,6 +26,16 @@ private let song = Track(title: "Sons of Thunder", artist: "High On Fire", durat
         #expect(h.entries.count == 2)
     }
 
+    @Test func deletedPlaysAreGone() {
+        var h = PlayHistory()
+        let first = h.record(song, startedAt: at(0), source: .shazam)
+        let second = h.record(song, startedAt: at(1000), source: .shazam)
+        h.remove([first])
+        #expect(h.entries.map(\.id) == [second])
+        h.remove([UUID()])
+        #expect(h.entries.count == 1)
+    }
+
     @Test func knowsWhatItAlreadyScrobbled() {
         var h = PlayHistory()
         let id = h.record(song, startedAt: at(0), source: .shazam)

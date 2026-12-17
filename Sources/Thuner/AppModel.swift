@@ -792,6 +792,11 @@ final class AppModel {
             guard pausedManually != oldValue else { return }
             save(pausedManually, "pausedManually")
             note(pausedManually ? "Listening paused" : "Listening resumed")
+            // Muting here ends Listen Here: this Mac goes back to giving way to the other one.
+            if pausedManually, overridingPeer {
+                overridingPeer = false
+                if peerHasControl { note("Giving way to \(remote.map { Self.shown($0.host) } ?? "the other Mac") again") }
+            }
             updateCapture()
         }
     }
@@ -799,6 +804,8 @@ final class AppModel {
     /// quiet.
     private(set) var overridingPeer = false
 
+    /// The other Mac's current play and when this Mac first heard of it, so its history row keeps one start time.
+    @ObservationIgnored private var remotePlay: (host: String, track: Track, startedAt: Date)?
     /// What each other ThUNER says it defers to, by host, from their messages.
     private(set) var peersDeferTo: [String: String] = [:]
     /// A copy from before "Defer to" that was a secondary Mac: it defers to the first old-style primary it hears.
@@ -835,7 +842,7 @@ final class AppModel {
         if let target = now.target, before.target.map({ !Deferral.sameMac($0, target) }) ?? true {
             arbiter.primaryWentIdle()
             if let remote, !Deferral.sameMac(remote.host, target) { self.remote = nil }
-            note("Deferring to \(target)\(now.viaStream ? " (playing its stream)" : "")")
+            note("Deferring to \(Self.shown(target))\(now.viaStream ? " (playing its stream)" : "")")
         } else if now.target == nil, before.target != nil {
             arbiter.primaryWentIdle()
             remote = nil
@@ -1092,7 +1099,7 @@ final class AppModel {
 
     func listenHereAnyway() {
         overridingPeer = true
-        note("Listening here even though \(remote?.host ?? "the other Mac") is playing")
+        note("Listening here even though \(remote.map { Self.shown($0.host) } ?? "the other Mac") is playing")
         updateCapture()
     }
 
@@ -1461,7 +1468,7 @@ final class AppModel {
         streamSender.onListenersChanged = { [weak self] hosts in
             MainActor.assumeIsolated {
                 guard let self, hosts != self.streamListeners else { return }
-                for host in Set(hosts).subtracting(self.streamListeners) { self.note("\(host) is listening to this Mac") }
+                for host in Set(hosts).subtracting(self.streamListeners) { self.note("\(Self.shown(host)) is listening to this Mac") }
                 self.streamListeners = hosts
             }
         }
@@ -1794,7 +1801,7 @@ final class AppModel {
         beginStreamSession()
         updateLevelPolling()
         streamProblem = receiver.error
-        note("Listening to \(streamSource)'s stream (\(streamMethod.rawValue))")
+        note("Listening to \(Self.shown(streamSource))'s stream (\(streamMethod.rawValue))")
     }
 
     // MARK: Stream sessions
@@ -2064,7 +2071,7 @@ final class AppModel {
         if let r = remote, !r.isCurrent(at: now) {
             remote = nil
             overridingPeer = false
-            note("Lost touch with \(r.host); listening here again")
+            note("Lost touch with \(Self.shown(r.host)); listening here again")
         }
         checkAutoPause(at: now)
         checkMissingInput(at: now)
@@ -2108,7 +2115,7 @@ final class AppModel {
             deferredPush = nil
             // Only if it's still what's playing here; otherwise it's stale (the player stopped, the record changed).
             if isPlayingHere(track) {
-                note("\(lastDeferral.target ?? "The other Mac") has gone quiet; taking over the display")
+                note("\(lastDeferral.target.map(Self.shown) ?? "The other Mac") has gone quiet; taking over the display")
                 push(track)
             }
         }
@@ -2400,7 +2407,7 @@ final class AppModel {
             push(playing.track)
         } else {
             deferredPush = playing.track
-            note("\(playing.track.displayName) on \(playing.name), but \(lastDeferral.target ?? "the other Mac") has the display")
+            note("\(playing.track.displayName) on \(playing.name), but \(lastDeferral.target.map(Self.shown) ?? "the other Mac") has the display")
         }
     }
 
@@ -2612,7 +2619,7 @@ final class AppModel {
             }
         }
         if !sentTo.isEmpty {
-            note("Scrobbled \(track.displayName) to \(sentTo.joined(separator: ", "))\(host.map { " for \($0)" } ?? "")")
+            note("Scrobbled \(track.displayName) to \(sentTo.joined(separator: ", "))\(host.map { " for \(Self.shown($0))" } ?? "")")
         }
         await refreshLastFMStatus()
         return has
@@ -2646,7 +2653,7 @@ final class AppModel {
         if history != before { saveHistory() }
         guard !paused, !radioMode, scrobblingEnabled, hasScrobbleService else { return }
         guard scrobbleSources.allows(host) else {
-            note("Not scrobbling \(track.displayName) for \(host): \(host) is switched off here")
+            note("Not scrobbling \(track.displayName) for \(Self.shown(host)): \(Self.shown(host)) is switched off here")
             return
         }
         Task {
@@ -2727,6 +2734,16 @@ final class AppModel {
     /// Serial, so saves land in the order they were made and an older snapshot never overwrites a newer one.
     nonisolated private static let historyQueue = DispatchQueue(label: "com.idallas.thuner.history", qos: .utility)
 
+    /// Deletes plays from the history (the History window). Doesn't touch what was already scrobbled.
+    func deleteHistory(_ ids: Set<UUID>) {
+        let before = history.entries.count
+        history.remove(ids)
+        let removed = before - history.entries.count
+        guard removed > 0 else { return }
+        saveHistory()
+        note("Deleted \(removed) \(removed == 1 ? "play" : "plays") from the history")
+    }
+
     private func saveHistory() {
         let snapshot = history
         Self.historyQueue.async {
@@ -2759,7 +2776,7 @@ final class AppModel {
                     push(track)
                 } else {
                     deferredPush = track
-                    note("Confirmed \(track.displayName), but \(lastDeferral.target ?? "the other Mac") has the display")
+                    note("Confirmed \(track.displayName), but \(lastDeferral.target.map(Self.shown) ?? "the other Mac") has the display")
                 }
             case .showIdleImage:
                 guard activePlayer == nil, canPush(at: Date()) else { break }
@@ -2857,7 +2874,7 @@ final class AppModel {
         if let theirs = message.defersTo { peersDeferTo[message.host] = theirs } else { peersDeferTo[message.host] = nil }
         if migratingSecondary, message.role == PushArbiter.Role.primary.rawValue {
             deferTo = message.host
-            note("Deferring to \(message.host), the turntable Mac (Settings → General → Defer to)")
+            note("Deferring to \(Self.shown(message.host)), the turntable Mac (Settings → General → Defer to)")
         }
         deferralChanged()
         // Only the Mac this one defers to matters from here on.
@@ -2867,8 +2884,9 @@ final class AppModel {
         case .idle:
             arbiter.primaryWentIdle()
             remote = nil
+            remotePlay = nil
             overridingPeer = false
-            if hadControl { note("\(message.host) went quiet; listening here again") }
+            if hadControl { note("\(Self.shown(message.host)) went quiet; listening here again") }
         case .active, .push:
             arbiter.primaryWasActive(at: Date())
             remote = RemoteNowPlaying(host: message.host, track: message.nowPlaying, updatedAt: Date())
@@ -2876,12 +2894,21 @@ final class AppModel {
             // The other Mac's plays go in this Mac's history too (it scrobbles them itself, if it does).
             // Repeats of the same play (every heartbeat carries it) just update its row.
             if let track = message.nowPlaying {
+                // Each message dates the play from when this Mac first heard of it, not from the message: dated
+                // "now", a song longer than the same-play window got a second row partway through.
+                let startedAt: Date
+                if let play = remotePlay, play.host == message.host, play.track.isSameSong(as: track) {
+                    startedAt = play.startedAt
+                } else {
+                    startedAt = Date()
+                    remotePlay = (message.host, track, startedAt)
+                }
                 let before = history
-                history.record(track, startedAt: Date(), source: .anotherMac, host: message.host)
+                history.record(track, startedAt: startedAt, source: .anotherMac, host: message.host)
                 if history != before { saveHistory() }
             }
-            if !hadControl, peerHasControl { note("\(message.host) is playing; pausing here") }
-            if message.event == .push { note("\(message.host) is showing \(message.track ?? "a track")") }
+            if !hadControl, peerHasControl { note("\(Self.shown(message.host)) is playing; pausing here") }
+            if message.event == .push { note("\(Self.shown(message.host)) is showing \(message.track ?? "a track")") }
         case .scrobbled:
             if let track = message.nowPlaying, let startedAt = message.startedAt {
                 relayScrobble(track, startedAt: startedAt, from: message.host, skipping: message.scrobbledTo ?? [],

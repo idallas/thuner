@@ -137,6 +137,11 @@ public struct PlayHistory: Codable, Equatable, Sendable {
         return entry.id
     }
 
+    /// Takes plays out of the history (the History window's Delete). Scrobbles already sent stay where they went.
+    public mutating func remove(_ ids: Set<UUID>) {
+        entries.removeAll { ids.contains($0.id) }
+    }
+
     public mutating func setScrobble(_ status: ScrobbleStatus, service: String, for id: UUID) {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[i].scrobbles[service] = status
