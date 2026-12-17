@@ -1,5 +1,5 @@
 # dmgbuild settings for the website's disk image (see Scripts/make-dmg.sh):
-#   dmgbuild -s Scripts/dmg-settings.py -D app=build/Thuner.app -D root=. "ThUNER" out.dmg
+#   dmgbuild -s Scripts/dmg-settings.py -D app=build/dmg-stage/ThUNER.app -D root=. "ThUNER" out.dmg
 # The window shows Resources/dmg-background.png (from Scripts/render-dmg-background.swift); the icon positions
 # match it.
 import os.path

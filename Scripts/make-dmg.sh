@@ -28,6 +28,12 @@ APP=$STAGE/Thuner.app
 [[ -d $APP ]] || { echo "error: no Thuner.app in $SOURCE" >&2; exit 1; }
 # The app must already be notarized and stapled, so it opens offline from the disk image too.
 xcrun stapler validate -q $APP || { echo "error: $APP isn't notarized and stapled" >&2; exit 1; }
+# Named as the app is spelled, so it's ThUNER in Applications. The signature covers the bundle's contents, not
+# its folder's name; Sparkle's updates (zips of Thuner.app) install over whatever the app is called. Through a
+# temporary name, since the disk is case-insensitive.
+mv $APP $STAGE/ThUNER-renaming.app && mv $STAGE/ThUNER-renaming.app $STAGE/ThUNER.app
+APP=$STAGE/ThUNER.app
+codesign --verify --deep --strict $APP
 
 DMGBUILD=build/dmg-venv/bin/dmgbuild
 if [[ ! -x $DMGBUILD ]]; then
