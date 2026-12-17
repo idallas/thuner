@@ -72,6 +72,11 @@ final class PeerLink: NSObject, @unchecked Sendable {
     /// When a message from another ThUNER last arrived.
     private(set) var lastHeard = Date.distantPast
     private var peers: [String: [sockaddr_in]] = [:]
+    /// When each of a ThUNER's addresses was last reported by a lookup, by service name. A lookup can come back
+    /// with only one of a Mac's two (Ethernet and Wi-Fi on the same network) even though Bonjour knows both, so
+    /// an address is kept until it's gone unreported for `addressKeptFor`, not dropped at the next lookup.
+    private var addressSeen: [String: [UInt32: Date]] = [:]
+    static let addressKeptFor: TimeInterval = 60 * 60
     private var lastIgnoredLog = Date.distantPast
     /// Lookups tried so far per service, while it's still around (cleared when it goes).
     private var resolveAttempts: [String: Int] = [:]
@@ -180,7 +185,7 @@ final class PeerLink: NSObject, @unchecked Sendable {
 
     fileprivate func resolved(_ service: NetService) {
         resolving.removeAll { $0 === service }
-        let addresses: [sockaddr_in] = (service.addresses ?? []).compactMap { data in
+        let reported: [sockaddr_in] = (service.addresses ?? []).compactMap { data in
             data.withUnsafeBytes { raw -> sockaddr_in? in
                 guard raw.count >= MemoryLayout<sockaddr_in>.size,
                       raw.load(as: sockaddr.self).sa_family == sa_family_t(AF_INET) else { return nil }
@@ -189,10 +194,59 @@ final class PeerLink: NSObject, @unchecked Sendable {
                 return addr
             }
         }
-        guard !addresses.isEmpty else {
+        guard !reported.isEmpty else {
             resolveAgain(service)
             return
         }
+        merge(reported, into: service)
+        // NetService can report only the first of a Mac's addresses; the system's own lookup of its name gives
+        // every one Bonjour has (Ethernet and Wi-Fi), so ask that too, off the main thread.
+        if let hostName = service.hostName {
+            let name = service.name
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let all = Self.lookUp(hostName)
+                DispatchQueue.main.async {
+                    guard let self, let service = self.services[name], !all.isEmpty else { return }
+                    self.merge(all, into: service)
+                }
+            }
+        }
+    }
+
+    /// Every IPv4 address the system has for a .local name, on the ThUNER port. Blocking.
+    nonisolated static func lookUp(_ hostName: String) -> [sockaddr_in] {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_DGRAM
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(hostName, nil, &hints, &list) == 0 else { return [] }
+        defer { freeaddrinfo(list) }
+        var found: [sockaddr_in] = []
+        var next = list
+        while let entry = next {
+            if let addr = entry.pointee.ai_addr, addr.pointee.sa_family == sa_family_t(AF_INET) {
+                var address = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+                address.sin_port = port.bigEndian
+                if !UDP.isLoopback(address.sin_addr), !found.contains(where: { $0.sin_addr.s_addr == address.sin_addr.s_addr }) {
+                    found.append(address)
+                }
+            }
+            next = entry.pointee.ai_next
+        }
+        return found
+    }
+
+    /// Adds a lookup's addresses to what's known for a ThUNER (see `addressSeen`).
+    private func merge(_ reported: [sockaddr_in], into service: NetService) {
+        // This lookup's addresses, plus earlier ones reported within the last hour (see `addressSeen`); the
+        // known order kept, new ones after.
+        let now = Date()
+        var seen = addressSeen[service.name] ?? [:]
+        for address in reported { seen[address.sin_addr.s_addr] = now }
+        seen = seen.filter { now.timeIntervalSince($0.value) < Self.addressKeptFor }
+        addressSeen[service.name] = seen
+        let earlier = (peers[service.name] ?? []).filter { seen[$0.sin_addr.s_addr] != nil }
+        let addresses = earlier + reported.filter { new in !earlier.contains { $0.sin_addr.s_addr == new.sin_addr.s_addr } }
         if peers[service.name] == nil {
             log.notice("Found another ThUNER at \(service.hostName ?? "?")")
         } else if Set(peers[service.name]!.map(\.sin_addr.s_addr)) != Set(addresses.map(\.sin_addr.s_addr)) {
@@ -213,6 +267,7 @@ final class PeerLink: NSObject, @unchecked Sendable {
         resolveAttempts[service.name] = nil
         services[service.name] = nil
         peers[service.name] = nil
+        addressSeen[service.name] = nil
         peerHosts[service.name] = nil
         onPeersChanged?(Array(peerHosts.values).sorted())
     }
