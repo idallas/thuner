@@ -87,6 +87,7 @@ struct StreamWindowView: View {
                 if let problem = model.streamProblem {
                     Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
+                StreamPasswordForm(model: model)
                 if let note = model.streamWiFiNote {
                     HStack(alignment: .firstTextBaseline) {
                         Label(note, systemImage: "wifi")

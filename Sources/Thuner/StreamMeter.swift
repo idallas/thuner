@@ -124,6 +124,8 @@ struct StreamMeter: View {
         if problem == "Looking for \(name)…" { return "Looking…" }
         if problem == "\(name) isn't sharing its input" { return "Not sharing" }
         if problem == "\(name) isn't on this network" { return "Not on this network" }
+        if problem == "\(name) has a stream password, and this Mac's is missing or different" { return "Needs its password" }
+        if problem == "\(name) has no stream password; clear this Mac's to listen" { return "Has no password" }
         return problem
     }
 
@@ -425,5 +427,48 @@ struct WindowReader: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         if view.window != nil { DispatchQueue.main.async { [weak view] in found(view?.window) } }
+    }
+}
+
+/// Asks for the stream password where the problem shows (the panel, the Stream window), instead of only saying
+/// the other Mac has one: a new install, or a password changed on the other Mac.
+struct StreamPasswordForm: View {
+    let model: AppModel
+    var compact = false
+    @State private var draft = ""
+
+    var body: some View {
+        let name = AppModel.shown(model.streamSource)
+        if model.streamNeedsPassword {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.streamPassword.isEmpty
+                     ? "\(name) has a stream password. Type it to listen:"
+                     : "\(name) didn't accept this Mac's password. Type the one set on \(name):")
+                    .font(compact ? .system(size: 11) : .body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 6) {
+                    SecureField("Stream password", text: $draft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(use)
+                    Button("Listen", action: use).disabled(draft.isEmpty)
+                }
+                .controlSize(compact ? .small : .regular)
+            }
+        } else if model.streamNeedsNoPassword {
+            HStack {
+                Text("\(name) has no stream password, and this Mac has one.")
+                    .font(compact ? .system(size: 11) : .body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Clear This Mac's") { model.streamPassword = "" }
+                    .controlSize(compact ? .small : .regular)
+            }
+        }
+    }
+
+    private func use() {
+        guard !draft.isEmpty else { return }
+        model.streamPassword = draft
+        draft = ""
     }
 }

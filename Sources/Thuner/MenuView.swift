@@ -282,6 +282,7 @@ struct MenuView: View {
                     StreamMeter(model: model, compact: true).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                StreamPasswordForm(model: model, compact: true)
             }
         }
     }

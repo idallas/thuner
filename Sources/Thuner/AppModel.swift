@@ -338,6 +338,11 @@ final class AppModel {
     private(set) var streamStats: PlayoutStats?
     private(set) var streamSenderStatus: StreamWire.Status?
     private(set) var streamProblem: String?
+    /// The Mac being listened to wants a password this Mac doesn't have (none, or a different one): the panel and
+    /// the Stream window ask for it rather than only saying so.
+    var streamNeedsPassword: Bool { streamSenderStatus?.password == .needed }
+    /// It has no password while this Mac has one.
+    var streamNeedsNoPassword: Bool { streamSenderStatus?.password == .notSet }
     private(set) var outputDevices: [AudioInputDevice] = []
     @ObservationIgnored private let streamSender = AudioStreamSender()
     @ObservationIgnored private var streamReceiver: AudioStreamReceiver?
