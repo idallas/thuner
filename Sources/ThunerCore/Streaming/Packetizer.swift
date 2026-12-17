@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 
 /// The sending side, on the capture's real-time thread: collects frames into fixed-size packets, encodes them, and
@@ -21,6 +22,14 @@ public final class Packetizer: @unchecked Sendable {
     /// Boosts what's sent by `dB` (0…`StreamGain.maxDB`), through `StreamGain`'s soft limiter.
     public func setGain(dB: Double) { gainBits.store(StreamGain.linear(dB: dB).bitPattern, ordering: .relaxed) }
     public var gain: Float { Float(bitPattern: gainBits.load(ordering: .relaxed)) }
+    /// The input's silence threshold, as a sample's magnitude: the boost only applies above it (`StreamGain.Gate`).
+    private let gateBits = Atomic<UInt32>(Float(0).bitPattern)
+    /// Boosts only while the input is at or above `dB` (its silence threshold), so the noise between records
+    /// isn't raised with the music. nil boosts everything.
+    public func setGateThreshold(dB: Double?) {
+        gateBits.store((dB.map { Float(pow(10, $0 / 20)) } ?? 0).bitPattern, ordering: .relaxed)
+    }
+    private var gate: StreamGain.Gate
 
     private let staging: UnsafeMutablePointer<Float>
     private var staged = 0
@@ -45,6 +54,7 @@ public final class Packetizer: @unchecked Sendable {
         self.streamID = streamID
         packets = SPSCRing(slotSize: StreamWire.maxDatagram, capacity: queuedPackets)
         staging = .allocate(capacity: self.framesPerPacket * StreamWire.channels)
+        gate = StreamGain.Gate(sampleRate: sampleRate)
     }
 
     deinit { staging.deallocate() }
@@ -70,18 +80,29 @@ public final class Packetizer: @unchecked Sendable {
         }
         var finished = 0
         var i = 0
-        let gain = self.gain
+        // The boost, faded in and out by the gate: `g` steps from `ramp.start` to `ramp.end` across this buffer.
+        let target = self.gain
+        var g: Float = 1, step: Float = 0
+        if target != 1 || gate.current != 1 {
+            gate.threshold = Float(bitPattern: gateBits.load(ordering: .relaxed))
+            var peak: Float = 0
+            for k in 0..<frames { peak = max(peak, abs(left[k]), abs(right[k])) }
+            let ramp = gate.next(peak: peak, frames: frames, gain: target)
+            g = ramp.start
+            step = frames > 0 ? (ramp.end - ramp.start) / Float(frames) : 0
+        }
         while i < frames {
             let n = min(frames - i, framesPerPacket - staged)
-            if gain == 1 {
+            if g == 1, step == 0 {
                 for j in 0..<n {
                     staging[(staged + j) * 2] = left[i + j]
                     staging[(staged + j) * 2 + 1] = right[i + j]
                 }
             } else {
                 for j in 0..<n {
-                    staging[(staged + j) * 2] = StreamGain.apply(left[i + j], gain: gain)
-                    staging[(staged + j) * 2 + 1] = StreamGain.apply(right[i + j], gain: gain)
+                    staging[(staged + j) * 2] = StreamGain.apply(left[i + j], gain: g)
+                    staging[(staged + j) * 2 + 1] = StreamGain.apply(right[i + j], gain: g)
+                    g += step
                 }
             }
             staged += n

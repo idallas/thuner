@@ -32,7 +32,9 @@ final class AppModel {
         }
     }
     var firstChannel: Int { didSet { save(firstChannel, "firstChannel"); restartCapture(); applyStreamGain() } }
-    var thresholdDB: Double { didSet { save(thresholdDB, "thresholdDB"); gate.thresholdDB = silenceThresholdDB } }
+    var thresholdDB: Double {
+        didSet { save(thresholdDB, "thresholdDB"); gate.thresholdDB = silenceThresholdDB; applyStreamGain() }
+    }
     /// The other ThUNER to give way to while it plays (nil: no one). Saved as "" for no one, so a copy from before
     /// "Defer to" can tell it was never set (see `migratingSecondary`).
     var deferTo: String? {
@@ -451,13 +453,20 @@ final class AppModel {
     /// At or under this (dBFS), a level is quiet: below what the watching
     /// apps show (Twist Commando's meters start at -60).
     private static let quietLevel = -60.0
+    /// `LevelReadout`'s margin around `quietLevel`.
+    private static let meterMargin = 2.0
 
     private func sendMeter(_ id: String, _ left: Double, _ right: Double) {
-        if max(left, right) <= Self.quietLevel {
+        // The same floor as the meters' text (`LevelReadout`: silent until above −58, silent again under −62),
+        // so a watching app's meter doesn't twitch at noise ThUNER itself shows as −∞.
+        let wasQuiet = quietMeters.contains(id)
+        let peak = max(left, right)
+        if wasQuiet ? peak <= Self.quietLevel + Self.meterMargin : peak < Self.quietLevel - Self.meterMargin {
             guard quietMeters.insert(id).inserted else { return }
-        } else {
-            quietMeters.remove(id)
+            applug.sendMeter(id, levels: [-160, -160])
+            return
         }
+        quietMeters.remove(id)
         applug.sendMeter(id, levels: [left, right])
     }
 
@@ -1207,7 +1216,10 @@ final class AppModel {
         }
     }
 
-    private func applyStreamGain() { streamSender.gainDB = streamGainDB }
+    private func applyStreamGain() {
+        streamSender.gainDB = streamGainDB
+        streamSender.gateDB = silenceThresholdDB
+    }
 
     private static func inputKey(_ device: AudioInputDevice, first: Int) -> String {
         "\(device.uid)#\(device.inputChannels <= 2 ? 0 : first)"

@@ -32,4 +32,42 @@ public enum StreamGain {
         guard gainDB > 0, peakDB > -160 else { return peakDB }
         return min(peakDB + min(gainDB, maxDB), 0)
     }
+
+    /// Keeps the boost off the silence between records: the input's surface noise and hum, boosted with the
+    /// music, sat above listeners' silence floor (a turntable's −64 dBFS noise read −52 at +12 dB). The boost
+    /// fades in within a few milliseconds of the input reaching the silence threshold, stays through quiet
+    /// passages for `hold`, then fades out. Capture thread only, one buffer at a time.
+    public struct Gate: Sendable {
+        /// Where the boost starts, as a sample's magnitude (the input's silence threshold; 0 boosts everything).
+        public var threshold: Float = 0
+        /// The multiplier at the end of the last buffer.
+        public private(set) var current: Float = 1
+        private var quietFrames = Int.max
+        private let holdFrames: Int
+        private let attackFrames: Float
+        private let releaseFrames: Float
+
+        public init(sampleRate: Double, hold: Double = 1.5, attack: Double = 0.005, release: Double = 0.4) {
+            holdFrames = Int(hold * sampleRate)
+            attackFrames = Float(max(attack * sampleRate, 1))
+            releaseFrames = Float(max(release * sampleRate, 1))
+        }
+
+        /// The multiplier at the start and end of a buffer of `frames` whose loudest sample is `peak`, for a
+        /// ramp across it. With `gain` 1 it's 1 throughout.
+        public mutating func next(peak: Float, frames: Int, gain: Float) -> (start: Float, end: Float) {
+            let start = current
+            if threshold <= 0 || peak >= threshold { quietFrames = 0 } else if quietFrames < Int.max - frames { quietFrames += frames }
+            let target: Float = quietFrames <= holdFrames ? gain : 1
+            // Rates in multiplier per frame: the whole range (1 to `gain`) within the attack or release time.
+            let range = max(abs(gain - 1), 0.0001)
+            if target > current {
+                current = min(target, current + range * Float(frames) / attackFrames)
+            } else if target < current {
+                current = max(target, current - range * Float(frames) / releaseFrames)
+            }
+            return (start, current)
+        }
+    }
 }
+

@@ -53,6 +53,7 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
         var resends: [(address: sockaddr_in, sequences: [UInt32])] = []
         var cipher: StreamCipher?
         var gainDB = 0.0
+        var gateDB: Double?
     }
 
     /// The stream gain for the input being shared, in dB (0: none; see `StreamGain`). Main thread.
@@ -64,6 +65,19 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
                 return state.packetizer
             }
             packetizer?.setGain(dB: gainDB)
+        }
+    }
+
+    /// The input's silence threshold: the gain only applies above it, so the noise between records isn't
+    /// boosted (`StreamGain.Gate`). Main thread.
+    var gateDB: Double? {
+        didSet {
+            guard gateDB != oldValue else { return }
+            let packetizer = shared.withLock { state -> Packetizer? in
+                state.gateDB = gateDB
+                return state.packetizer
+            }
+            packetizer?.setGateThreshold(dB: gateDB)
         }
     }
 
@@ -139,13 +153,14 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
     // MARK: StreamSink (capture threads)
 
     func attach(_ packetizer: Packetizer?, source: String?, latencyFrames: Int) {
-        let gainDB = shared.withLock {
+        let (gainDB, gateDB) = shared.withLock {
             $0.packetizer = packetizer
             $0.source = source
             $0.latencyFrames = latencyFrames
-            return $0.gainDB
+            return ($0.gainDB, $0.gateDB)
         }
         packetizer?.setGain(dB: gainDB)
+        packetizer?.setGateThreshold(dB: gateDB)
         ready.signal()
     }
 
@@ -187,9 +202,12 @@ final class AudioStreamSender: StreamSink, @unchecked Sendable {
                 lastLevels = now
                 let peak = levels.take()
                 levelsQuiet = max(peak.left, peak.right) <= -60
-                // What listeners hear: the input's peaks with the stream gain added.
-                let gain = shared.withLock { $0.gainDB }
-                let left = StreamGain.meterDB(peak.left, gainDB: gain), right = StreamGain.meterDB(peak.right, gainDB: gain)
+                // What listeners hear: the input's peaks with the stream gain added, while it's above the silence
+                // threshold (the gate leaves the noise between records alone).
+                let (gain, gate) = shared.withLock { ($0.gainDB, $0.gateDB) }
+                let loud = max(peak.left, peak.right) >= (gate ?? -.infinity)
+                let left = StreamGain.meterDB(peak.left, gainDB: loud ? gain : 0)
+                let right = StreamGain.meterDB(peak.right, gainDB: loud ? gain : 0)
                 let message = StreamWire.control(.levels, StreamWire.Levels(left: left.rounded(), right: right.rounded()))
                 message.withUnsafeBytes { send($0, to: targets) }
             }
