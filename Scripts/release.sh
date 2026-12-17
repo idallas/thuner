@@ -100,6 +100,7 @@ fi
 echo
 echo "Released $VERSION (build $BUILD_NUMBER): $UPDATES/$ZIP_NAME"
 echo "Publish with: Scripts/deploy-website.sh, then commit the website changes in $WEBSITE_DIR"
+[[ -z $CHANNEL ]] && echo "Then commit and push the version (\"$VERSION\") and run Scripts/github-release.sh $VERSION"
 
 if [[ -n $RUNNING_FROM_BUILD ]]; then
   echo "warning: ThUNER is still running from the build/Thuner.app this replaced: relaunch it (or rebuild a dev build" >&2
