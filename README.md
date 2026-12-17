@@ -89,6 +89,10 @@ When the web display is on, ThUNER serves the following on port 47480:
 
 Changing anything needs the token from Settings → Controls, except from scripts on the same Mac. Settings → Display can also limit the server to this Mac only.
 
+## Feedback
+
+Problems, questions and ideas go in [GitHub Issues](https://github.com/idallas/thuner/issues). Say which ThUNER and macOS versions you have; ⋯ → About ThUNER shows ThUNER's.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).

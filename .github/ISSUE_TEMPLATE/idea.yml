@@ -1,0 +1,10 @@
+name: An idea or a question
+description: Something ThUNER could do, or something you'd like to know
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you have in mind
+    validations:
+      required: true

@@ -26,8 +26,9 @@ struct AboutView: View {
                 Button("Check for Updates…") { model.updater.checkForUpdates() }
                 Link("Website", destination: URL(string: "https://idallas.com/software/thuner/")!)
                     .buttonStyle(.bordered)
-                Link("GitHub", destination: URL(string: "https://github.com/idallas/thuner")!)
+                Link("Feedback", destination: URL(string: "https://github.com/idallas/thuner/issues")!)
                     .buttonStyle(.bordered)
+                    .help("Problems, questions and ideas: ThUNER's GitHub Issues")
             }
             .fixedSize()  // the buttons at their full width (the window is sized to fit them)
 

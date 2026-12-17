@@ -1,0 +1,30 @@
+name: Something isn't working
+description: ThUNER did something wrong, or didn't do something it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what ThUNER did instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ThUNER version
+      description: ⋯ → About ThUNER shows it.
+      placeholder: "1.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and Mac
+      placeholder: "macOS 15.7, MacBook Pro (Apple silicon)"
+  - type: textarea
+    id: activity
+    attributes:
+      label: Activity log
+      description: Optional. ⋯ → Activity… → Copy, around the time it happened. It names songs, Macs and accounts, so look it over before pasting.
+      render: text
