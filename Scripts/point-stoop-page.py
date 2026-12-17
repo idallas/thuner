@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Points the download button on ThUNER's page on a Stoop site at a release.
+"""Points the download links on ThUNER's pages on a Stoop site at a release.
 
     Scripts/point-stoop-page.py /software/thuner/updates/ThUNER-0.15.1.dmg
 
@@ -8,9 +8,10 @@ https://example.com) and page (STOOP_PAGE, default /software/thuner) come from S
 the site API token from STOOP_TOKEN, else the login keychain (item STOOP_KEYCHAIN_ITEM, default
 stoop-mcp). A token limited to the page's section with "Write pages" is enough.
 
-The button is the item in a Links block whose visitor-statistics event is "Download ThUNER" (else
-whose label starts with "Download"). Nothing else on the page changes; the page is only written when
-the address is different.
+The download links are the items in Links blocks whose visitor-statistics event is "Download ThUNER"
+(else whose label starts with "Download"): the overview's button and the Download item in ThUNER's own
+menu at the top of each page. Every one is pointed at the release, on the page and on its subpages
+(the guide, integrations). Nothing else changes; a page is only written when an address is different.
 """
 import json
 import os
@@ -67,25 +68,31 @@ def main():
     pages = call("GET", f"{api}/pages?path={urllib.parse.quote(path)}", key).get("items", [])
     if len(pages) != 1:
         fail(f"no page at {path} on {site}")
-    page = call("GET", f"{api}/pages/{pages[0]['id']}", key)
-
-    buttons = [item for block in page["blocks"] if block["type"] == "links"
-               for item in block["config"].get("items", []) if item.get("event") == EVENT]
-    if not buttons:
-        buttons = [item for block in page["blocks"] if block["type"] == "links"
-                   for item in block["config"].get("items", [])
-                   if item.get("label", "").startswith("Download")]
-    if len(buttons) != 1:
-        fail(f"expected one download button on {path}, found {len(buttons)}")
-    if buttons[0]["url"] == target:
-        print(f"{site}{path}: the download button already points at {target}")
-        return
-    before = buttons[0]["url"]
-    buttons[0]["url"] = target
-    blocks = [{k: block[k] for k in BLOCK_KEYS if k in block} for block in page["blocks"]]
-    call("PATCH", f"{api}/pages/{page['id']}", key, {"blocks": blocks})
-    print(f"{site}{path}: download button {before} → {target}")
-
+    # The page and its subpages: each has the Download item in ThUNER's menu.
+    listed = call("GET", f"{api}/pages?limit=200", key).get("items", [])
+    ids = [pages[0]["id"]] + [p["id"] for p in listed
+                              if p.get("path", "").startswith(path + "/") and p["id"] != pages[0]["id"]]
+    found = 0
+    for page_id in ids:
+        page = call("GET", f"{api}/pages/{page_id}", key)
+        where = page.get("path", page_id)
+        links = [item for block in page["blocks"] if block["type"] == "links"
+                 for item in block["config"].get("items", [])]
+        buttons = [item for item in links if item.get("event") == EVENT] or \
+                  [item for item in links if item.get("label", "").startswith("Download")]
+        found += len(buttons)
+        stale = [item for item in buttons if item["url"] != target]
+        if not stale:
+            if buttons:
+                print(f"{site}{where}: {len(buttons)} download link(s) already point at {target}")
+            continue
+        for item in stale:
+            item["url"] = target
+        blocks = [{k: block[k] for k in BLOCK_KEYS if k in block} for block in page["blocks"]]
+        call("PATCH", f"{api}/pages/{page['id']}", key, {"blocks": blocks})
+        print(f"{site}{where}: {len(stale)} download link(s) → {target}")
+    if found == 0:
+        fail(f"no download button on {path}")
 
 if __name__ == "__main__":
     main()
