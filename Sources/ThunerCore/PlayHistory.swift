@@ -45,6 +45,9 @@ public struct PlayHistory: Codable, Equatable, Sendable {
         /// What happened at each scrobbling service, keyed by service id ("lastfm", or a ListenBrainz-style
         /// service's UUID).
         public var scrobbles: [String: ScrobbleStatus]
+        /// For `.anotherMac`: where that Mac said it scrobbled the play ("last.fm/name", a ListenBrainz server…),
+        /// so the History window can say a play this Mac didn't send was scrobbled all the same.
+        public var scrobbledElsewhere: [String]?
 
         public init(id: UUID = UUID(), track: Track, startedAt: Date, source: Source, host: String? = nil,
                     scrobbles: [String: ScrobbleStatus] = [:]) {
@@ -69,7 +72,9 @@ public struct PlayHistory: Codable, Equatable, Sendable {
             return all.first { if case .skippedDuplicate = $0 { true } else { false } } ?? .notSent
         }
 
-        private enum CodingKeys: String, CodingKey { case id, track, startedAt, source, host, scrobbles, scrobble }
+        private enum CodingKeys: String, CodingKey {
+            case id, track, startedAt, source, host, scrobbles, scrobble, scrobbledElsewhere
+        }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +83,7 @@ public struct PlayHistory: Codable, Equatable, Sendable {
             startedAt = try c.decode(Date.self, forKey: .startedAt)
             source = try c.decode(Source.self, forKey: .source)
             host = try c.decodeIfPresent(String.self, forKey: .host)
+            scrobbledElsewhere = try c.decodeIfPresent([String].self, forKey: .scrobbledElsewhere)
             if let all = try c.decodeIfPresent([String: ScrobbleStatus].self, forKey: .scrobbles) {
                 scrobbles = all
             } else {
@@ -95,6 +101,7 @@ public struct PlayHistory: Codable, Equatable, Sendable {
             try c.encode(source, forKey: .source)
             try c.encodeIfPresent(host, forKey: .host)
             try c.encode(scrobbles, forKey: .scrobbles)
+            try c.encodeIfPresent(scrobbledElsewhere, forKey: .scrobbledElsewhere)
         }
     }
 
@@ -135,6 +142,14 @@ public struct PlayHistory: Codable, Equatable, Sendable {
         entries.append(entry)
         if entries.count > Self.maxEntries { entries.removeFirst(entries.count - Self.maxEntries) }
         return entry.id
+    }
+
+    /// Notes where another Mac scrobbled a play (its `scrobbled` message), added to what it said before.
+    public mutating func setScrobbledElsewhere(_ destinations: [String], for id: UUID) {
+        guard !destinations.isEmpty, let i = entries.firstIndex(where: { $0.id == id }) else { return }
+        let known = entries[i].scrobbledElsewhere ?? []
+        let all = known + destinations.filter { !known.contains($0) }
+        if all != known { entries[i].scrobbledElsewhere = all }
     }
 
     /// Takes plays out of the history (the History window's Delete). Scrobbles already sent stay where they went.

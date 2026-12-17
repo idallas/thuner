@@ -47,7 +47,13 @@ struct HistoryView: View {
                 }
                 .width(min: 80, ideal: 110, max: 140)
                 TableColumn("Scrobbled") { e in
-                    ScrobbleBadge(status: e.scrobble).help(detail(e))
+                    if e.scrobble == .notSent, e.scrobbledElsewhere?.isEmpty == false {
+                        // The other Mac scrobbled it, and this one had nothing more to send.
+                        Label("By \(AppModel.shown(e.sourceName))", systemImage: "checkmark.circle")
+                            .foregroundStyle(.green).help(detail(e))
+                    } else {
+                        ScrobbleBadge(status: e.scrobble).help(detail(e))
+                    }
                 }
                     .width(min: 70, ideal: 130, max: 220)
             }
@@ -110,8 +116,10 @@ struct HistoryView: View {
 
     /// Per-service results, e.g. "Last.fm: scrobbled · Maloja: already there at 3:13 PM".
     private func detail(_ e: PlayHistory.Entry) -> String {
-        guard !e.scrobbles.isEmpty else { return "Not scrobbled" }
-        return e.scrobbles.sorted { $0.key < $1.key }.map { id, status in
+        let elsewhere = e.scrobbledElsewhere.flatMap { $0.isEmpty ? nil : $0 }
+            .map { "\(AppModel.shown(e.sourceName)) scrobbled it: \($0.joined(separator: ", "))" }
+        guard !e.scrobbles.isEmpty else { return elsewhere ?? "Not scrobbled" }
+        return ([elsewhere].compactMap { $0 } + e.scrobbles.sorted { $0.key < $1.key }.map { id, status in
             let name = model.scrobbleServiceName(id)
             return switch status {
             case .scrobbled: "\(name): scrobbled"
@@ -119,7 +127,7 @@ struct HistoryView: View {
             case .notSent: "\(name): not sent"
             case .skippedDuplicate(let reason): "\(name): skipped (\(reason))"
             }
-        }.joined(separator: " · ")
+        }).joined(separator: " · ")
     }
 
     // MARK: Export

@@ -36,6 +36,17 @@ private let song = Track(title: "Sons of Thunder", artist: "High On Fire", durat
         #expect(h.entries.count == 1)
     }
 
+    @Test func remembersWhereAnotherMacScrobbled() throws {
+        var h = PlayHistory()
+        let id = h.record(song, startedAt: at(0), source: .anotherMac, host: "echo")
+        h.setScrobbledElsewhere(["last.fm/someone"], for: id)
+        h.setScrobbledElsewhere(["last.fm/someone", "music.example/apis/listenbrainz/someone"], for: id)
+        #expect(h.entries[0].scrobbledElsewhere == ["last.fm/someone", "music.example/apis/listenbrainz/someone"])
+        #expect(h.entries[0].scrobble == .notSent)
+        let decoded = try JSONDecoder().decode(PlayHistory.self, from: JSONEncoder().encode(h))
+        #expect(decoded == h)
+    }
+
     @Test func knowsWhatItAlreadyScrobbled() {
         var h = PlayHistory()
         let id = h.record(song, startedAt: at(0), source: .shazam)

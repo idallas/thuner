@@ -2649,7 +2649,8 @@ final class AppModel {
     private func relayScrobble(_ track: Track, startedAt: Date, from host: String, skipping destinations: [String],
                                paused: Bool) {
         let before = history
-        history.record(track, startedAt: startedAt, source: .anotherMac, host: host)
+        let id = history.record(track, startedAt: startedAt, source: .anotherMac, host: host)
+        if !paused { history.setScrobbledElsewhere(destinations, for: id) }
         if history != before { saveHistory() }
         guard !paused, !radioMode, scrobblingEnabled, hasScrobbleService else { return }
         guard scrobbleSources.allows(host) else {
