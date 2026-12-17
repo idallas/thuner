@@ -29,7 +29,7 @@ Logs:
 
 - Swift 6 toolchain in Swift 5 language mode, macOS 15 minimum.
 - Logic that doesn't need Apple's media frameworks goes in `ThunerCore` with tests; the app target holds the audio, network and UI code.
-- New controls go in `ControlSurface`. Twist Commando and the HTTP API both pick them up from there.
+- New controls go in `ControlSurface`. Applug (Twist Commando, Action Hero) and the HTTP API both pick them up from there.
 - Match the surrounding code: small types, doc comments that explain *why*, and plain wording in anything the user sees.
 - ThUNER shouldn't use the microphone or the network unexpectedly. Wake the mic only for music-related signals, and ask for a permission at the moment a feature needs it.
 - Keep CPU low. ThUNER runs all day; avoid per-tick redraws and polling.
@@ -37,7 +37,7 @@ Logs:
 ## Pull requests
 
 - Keep each PR to one change, with a description of what you tested (which Mac, which input or player).
-- `swift test` should pass. CI runs it on every push.
+- `swift test` should pass: run it before opening the pull request.
 - Don't commit keys, tokens or personal settings. Per-machine script settings go in `Scripts/config.local.sh`, which git ignores.
 
 By contributing, you agree your contributions are licensed under the MIT License.
