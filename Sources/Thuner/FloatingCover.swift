@@ -163,7 +163,9 @@ struct FloatingCoverView: View {
         }
         .contextMenu {
             if let message = model.shareMessage {
-                ShareLink("Share", item: message)
+                Button("Share…", systemImage: "square.and.arrow.up") {
+                    DispatchQueue.main.async { SharePicker.showAtPointer(message) }
+                }
                 Divider()
             }
             Button("Hide Floating Cover") { model.showFloatingCover = false }

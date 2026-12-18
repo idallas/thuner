@@ -9,8 +9,8 @@ struct MoreMenuButton: NSViewRepresentable {
         var symbol: String?
         var isOn: Bool?
         var isEnabled = true
-        /// Set for the Share item: macOS's own Share submenu (Messages, Mail, Notes, Ivory's share extension…)
-        /// with this text.
+        /// Set for the Share item: macOS's Share popover (Messages, Mail, Notes, Ivory's share extension…) with
+        /// this text, from the ⋯ button.
         var shareText: String?
         var action: () -> Void
 
@@ -43,8 +43,8 @@ struct MoreMenuButton: NSViewRepresentable {
 
     final class Coordinator: NSObject {
         var items: [Item]
-        /// Kept while the menu is open: the Share item's submenu belongs to it.
-        private var sharePicker: NSSharingServicePicker?
+        /// The ⋯ button, for the Share popover to open from.
+        private weak var shareButton: NSButton?
         init(items: [Item]) { self.items = items }
 
         @objc func showMenu(_ sender: NSButton) {
@@ -56,10 +56,13 @@ struct MoreMenuButton: NSViewRepresentable {
                     continue
                 }
                 if let text = item.shareText {
-                    let picker = NSSharingServicePicker(items: [text])
-                    sharePicker = picker
-                    let menuItem = picker.standardShareMenuItem
+                    // A plain item: the popover opens from the ⋯ button once the menu has closed.
+                    let menuItem = NSMenuItem(title: "Share…", action: #selector(share(_:)), keyEquivalent: "")
+                    menuItem.target = self
+                    menuItem.representedObject = text
+                    menuItem.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: nil)
                     menuItem.isEnabled = item.isEnabled && !text.isEmpty
+                    shareButton = sender
                     menu.addItem(menuItem)
                     continue
                 }
@@ -72,6 +75,12 @@ struct MoreMenuButton: NSViewRepresentable {
                 menu.addItem(menuItem)
             }
             menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+        }
+
+        @objc func share(_ sender: NSMenuItem) {
+            guard let text = sender.representedObject as? String, let button = shareButton else { return }
+            // After the menu's tracking ends, or the popover is dismissed along with it.
+            DispatchQueue.main.async { SharePicker.show(text, from: button) }
         }
 
         @objc func run(_ sender: NSMenuItem) {

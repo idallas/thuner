@@ -119,7 +119,9 @@ struct MenuView: View {
             .onHover { inside in withAnimation(.easeInOut(duration: 0.15)) { hoveringCover = inside } }
             .contextMenu {
                 if let message = model.shareMessage {
-                    ShareLink("Share", item: message)
+                    Button("Share…", systemImage: "square.and.arrow.up") {
+                    DispatchQueue.main.async { SharePicker.showAtPointer(message) }
+                }
                 }
             }
             // Clicks for the playback controls, and right-clicks for Share while a song's shown.
