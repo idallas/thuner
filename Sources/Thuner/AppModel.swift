@@ -900,6 +900,9 @@ final class AppModel {
         return machine.displayed
     }
 
+    /// What the Share menu sends for the song on screen (panel ⋯, right-click on the cover or floating cover).
+    var shareMessage: String? { shownTrack.map(ShareText.message(for:)) }
+
     /// The last track the Mac this one defers to reported, and when, for `shownTrack` after it goes quiet. Saved,
     /// so after a relaunch the panel shows the most recent cover from either Mac, not always this Mac's own.
     private var remoteLastTrack: (track: Track, at: Date)? {

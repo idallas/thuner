@@ -41,6 +41,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // The activity log first, so what launch says goes after what the last run said.
         ActivityStore.shared.load()
+        // Opened from Downloads or the disk image: offer to move to Applications before anything starts.
+        if MoveToApplications.offerIfNeeded() { return }
         let model = AppModel()
         self.model = model
         AppModel.current = model

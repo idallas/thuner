@@ -9,9 +9,16 @@ struct MoreMenuButton: NSViewRepresentable {
         var symbol: String?
         var isOn: Bool?
         var isEnabled = true
+        /// Set for the Share item: macOS's own Share submenu (Messages, Mail, Notes, Ivory's share extension…)
+        /// with this text.
+        var shareText: String?
         var action: () -> Void
 
         static let separator = Item(title: "", action: {})
+
+        static func share(_ text: String?) -> Item {
+            Item(title: "Share", isEnabled: text != nil, shareText: text ?? "", action: {})
+        }
         var isSeparator: Bool { title.isEmpty }
     }
 
@@ -36,6 +43,8 @@ struct MoreMenuButton: NSViewRepresentable {
 
     final class Coordinator: NSObject {
         var items: [Item]
+        /// Kept while the menu is open: the Share item's submenu belongs to it.
+        private var sharePicker: NSSharingServicePicker?
         init(items: [Item]) { self.items = items }
 
         @objc func showMenu(_ sender: NSButton) {
@@ -44,6 +53,14 @@ struct MoreMenuButton: NSViewRepresentable {
             for (index, item) in items.enumerated() {
                 if item.isSeparator {
                     menu.addItem(.separator())
+                    continue
+                }
+                if let text = item.shareText {
+                    let picker = NSSharingServicePicker(items: [text])
+                    sharePicker = picker
+                    let menuItem = picker.standardShareMenuItem
+                    menuItem.isEnabled = item.isEnabled && !text.isEmpty
+                    menu.addItem(menuItem)
                     continue
                 }
                 let menuItem = NSMenuItem(title: item.title, action: #selector(run(_:)), keyEquivalent: "")

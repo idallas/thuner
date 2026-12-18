@@ -162,6 +162,10 @@ struct FloatingCoverView: View {
             withAnimation(.easeInOut(duration: 0.15)) { hovering = inside }
         }
         .contextMenu {
+            if let message = model.shareMessage {
+                ShareLink("Share", item: message)
+                Divider()
+            }
             Button("Hide Floating Cover") { model.showFloatingCover = false }
         }
     }

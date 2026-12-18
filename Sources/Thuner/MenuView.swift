@@ -70,6 +70,7 @@ struct MenuView: View {
                 .init(title: "Identify Now", symbol: "waveform",
                       isEnabled: model.machine.state != .idle && model.activePlayer == nil) { model.identifyNow() },
                 .init(title: "Clear Tuneshine", symbol: "xmark.square") { model.clearDisplay() },
+                .share(model.shareMessage),
                 .separator,
                 .init(title: "Floating Cover", isOn: model.showFloatingCover) { model.showFloatingCover.toggle() },
                 .init(title: "Open Web Display", symbol: "safari", isEnabled: model.webDisplayEnabled) { model.openWebDisplay() },
@@ -116,7 +117,13 @@ struct MenuView: View {
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             .onHover { inside in withAnimation(.easeInOut(duration: 0.15)) { hoveringCover = inside } }
-            .allowsHitTesting(model.controllablePlayer != nil)
+            .contextMenu {
+                if let message = model.shareMessage {
+                    ShareLink("Share", item: message)
+                }
+            }
+            // Clicks for the playback controls, and right-clicks for Share while a song's shown.
+            .allowsHitTesting(model.controllablePlayer != nil || model.shownTrack != nil)
 
             VStack(alignment: .leading, spacing: 3) {
                 if let track = model.shownTrack {
@@ -151,7 +158,7 @@ struct MenuView: View {
         }
         .padding(10)
         // Static, so drags go through to the panel's drag handle; only the cover takes clicks, and only while it
-        // has playback controls to show.
+        // has playback controls or a song to share.
         .background { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.quaternary.opacity(0.5)).allowsHitTesting(false) }
     }
 
