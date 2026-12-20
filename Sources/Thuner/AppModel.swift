@@ -297,9 +297,43 @@ final class AppModel {
     var streamOutputUID: String? {
         didSet {
             save(streamOutputUID, "streamOutputUID")
+            // The same interface found under a new UID: keep its channels; the caller restarts the receiver.
+            if rebindingStreamOutput { return }
+            refreshOutputDevices()
+            streamOutputName = selectedStreamOutput?.name
+            save(streamOutputName, "streamOutputName")
             // A channel pair picked for one interface means nothing on another.
             if streamOutputChannel != 0, oldValue != streamOutputUID { streamOutputChannel = 0 } else { applyStreamReceiver() }
         }
+    }
+    /// The chosen output's name, to find it again if a driver update changes its UID (`DeviceMatch`).
+    @ObservationIgnored private var streamOutputName = UserDefaults.standard.string(forKey: "streamOutputName")
+    @ObservationIgnored private var rebindingStreamOutput = false
+    /// What Settings shows for a chosen output that isn't connected.
+    var missingStreamOutputLabel: String? {
+        guard let uid = streamOutputUID, selectedStreamOutput == nil else { return nil }
+        return "\(streamOutputName ?? uid) (not connected)"
+    }
+
+    /// Looks for the chosen output: remembers its name while it's there, and if its UID has gone but one device
+    /// has its name, switches to that UID (channels kept). True if it switched.
+    @discardableResult private func rebindStreamOutputIfNeeded() -> Bool {
+        guard let uid = streamOutputUID else { return false }
+        refreshOutputDevices()
+        if let device = selectedStreamOutput {
+            if device.name != streamOutputName {
+                streamOutputName = device.name
+                save(device.name, "streamOutputName")
+            }
+            return false
+        }
+        let devices = outputDevices.map { DeviceMatch.Device(uid: $0.uid, name: $0.name) }
+        guard let found = DeviceMatch.find(uid: uid, name: streamOutputName, in: devices), found != uid else { return false }
+        note("Stream output \(streamOutputName ?? found) has a new ID (\(found), was \(uid)); playing to it")
+        rebindingStreamOutput = true
+        streamOutputUID = found
+        rebindingStreamOutput = false
+        return true
     }
     /// Zero-based first channel of the output pair, for interfaces with more than two outputs.
     var streamOutputChannel: Int { didSet { save(streamOutputChannel, "streamOutputChannel"); applyStreamReceiver() } }
@@ -1784,6 +1818,7 @@ final class AppModel {
         streamSenderStatus = nil
         streamProblem = nil
         guard networkStarted, !streamSource.isEmpty else { return }
+        rebindStreamOutputIfNeeded()
         let address: sockaddr_in
         if streamSource == Self.streamThisMac {
             address = UDP.loopback
@@ -1798,6 +1833,7 @@ final class AppModel {
         }
         let settings = AudioStreamReceiver.Settings(method: streamMethod, marginMs: streamMethodMarginMs,
                                                     adapt: streamBufferAdapt, outputUID: streamOutputUID,
+                                                    outputName: streamOutputName,
                                                     outputChannel: streamOutputUID == nil ? 0 : streamOutputChannel)
         let receiver = AudioStreamReceiver(source: address, host: streamSource, settings: settings, cipher: streamCipher)
         receiver.onChange = { [weak self, weak receiver] in
@@ -1932,6 +1968,8 @@ final class AppModel {
         devicesChangedAt = Date()
         let wasMissing = inputMissing || captureError != nil
         refreshDevices()
+        // The stream's output back under a new UID (a driver update): play to it.
+        if streamReceiver != nil, rebindStreamOutputIfNeeded() { applyStreamReceiver() }
         // The chosen device came back (USB interface replugged, etc.).
         if wasMissing, let uid = inputDeviceUID, devices.contains(where: { $0.uid == uid }) {
             inputMissing = false

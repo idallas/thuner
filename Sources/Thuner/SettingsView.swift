@@ -791,6 +791,9 @@ private struct StreamingSettings: View {
                 Picker("Output", selection: $model.streamOutputUID) {
                     Text("System default").tag(String?.none)
                     ForEach(model.outputDevices) { Text($0.name).tag(Optional($0.uid)) }
+                    if let missing = model.missingStreamOutputLabel {
+                        Text(missing).tag(model.streamOutputUID)
+                    }
                 }
                 if let device = model.selectedStreamOutput, device.inputChannels > 2 {
                     Picker("Channels", selection: $model.streamOutputChannel) {

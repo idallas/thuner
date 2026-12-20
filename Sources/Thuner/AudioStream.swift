@@ -349,6 +349,8 @@ final class AudioStreamReceiver: @unchecked Sendable {
         var adapt = BufferAdapt.adaptive
         /// Nil for the system's default output.
         var outputUID: String?
+        /// The chosen output's name, for saying which one isn't there.
+        var outputName: String? = nil
         /// Zero-based first channel of the output pair.
         var outputChannel = 0
         /// Testing: throw away this share of first-time audio packets, as if the network lost them
@@ -440,6 +442,8 @@ final class AudioStreamReceiver: @unchecked Sendable {
 
     /// When opening the output last failed (unplugged, or it kept changing).
     private var outputFailedAt: Date?
+    /// The failure last logged, so a retry that fails the same way doesn't log it again.
+    private var loggedOutputFailure: String?
 
     /// The output couldn't be opened but audio is coming: try again every few seconds (the interface may be back).
     @MainActor private func retryOutputIfFailed() {
@@ -657,13 +661,18 @@ final class AudioStreamReceiver: @unchecked Sendable {
         let deviceID: AudioDeviceID?
         if let uid = settings.outputUID {
             deviceID = AudioDevices.outputDevice(uid: uid)?.id
-            if deviceID == nil { error = "The output isn't connected" }
+            if deviceID == nil { error = "\(settings.outputName ?? "The output") isn't connected" }
         } else {
             deviceID = AudioDevices.defaultOutputDevice()
         }
         guard let deviceID, let outputRate = AudioDevices.nominalSampleRate(deviceID) else {
             if error == nil { error = "No output device" }
             outputFailedAt = Date()
+            // Once per run of failures (the retry comes every few seconds).
+            if error != loggedOutputFailure {
+                loggedOutputFailure = error
+                log.error("Couldn't start the stream output: \(self.error ?? "") (output \(self.settings.outputUID ?? "system default"))")
+            }
             onChange?()
             return
         }
@@ -696,6 +705,7 @@ final class AudioStreamReceiver: @unchecked Sendable {
             output = tap
             self.playout = playout
             outputFailedAt = nil
+            loggedOutputFailure = nil
             shareRoundTrip()
             error = nil
             watch(deviceID)
