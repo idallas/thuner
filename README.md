@@ -1,6 +1,6 @@
 # ThUNER
 
-_The h is silent._ A free and open source listening toolkit for your Mac, to connect more with your music. Your record's cover on a screen, every play counted, the turntable in the kitchen, your own scripts. It started as a fix for one turntable and kept growing.
+_The h is silent._ A free and open source listening toolkit for your Mac, to connect more with your music.
 
 Wherever you listen:
 
