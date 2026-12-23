@@ -2,16 +2,18 @@
 
 _The h is silent._ A free and open source listening toolkit for your Mac, to connect more with your music.
 
-Wherever you listen:
-
 <table>
 <tr>
-<td width="50%"><img src="docs/card-record.png" alt="A record on the turntable, its cover in the menu bar and on a Tuneshine"><br>Put on a record and its cover shows in your menu bar, and on a <a href="https://tuneshine.rocks">Tuneshine</a> or in Last.fm if you have them.</td>
-<td width="50%"><img src="docs/card-player.png" alt="Apple Music playing, read straight from the app"><br>Play Spotify, Apple Music or a website and ThUNER gets the exact track from the player, no mic needed.</td>
+<td width="50%"><img src="docs/card-record.png" alt="A record on the turntable, its cover in the menu bar and on a Tuneshine"><br>Put on a record and its cover shows on your <a href="https://tuneshine.rocks">Tuneshine</a>, in any browser and in your menu bar.</td>
+<td width="50%"><img src="docs/card-scrobble.png" alt="One play sent to Last.fm, ListenBrainz and Koito"><br>Every play goes to Last.fm, ListenBrainz, Koito or Maloja, and records count too.</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/card-room.png" alt="A song heard through the Mac's microphone"><br>Music playing in the room? Your Mac's microphone hears it, whether it's the radio, a speaker or the TV.</td>
+<td width="50%"><img src="docs/card-history.png" alt="The History window: plays from Shazam, Apple Music, Spotify and Bandcamp"><br>Every play from every source in one list, scrobbled or not, ready to export.</td>
 <td width="50%"><img src="docs/card-stream.png" alt="The turntable's sound played by a Mac in another room"><br>Hear your turntable in another room, played by a Mac in the kitchen or office.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/card-room.png" alt="A song heard through the Mac's microphone"><br>Music in the room? ThUNER names it with Shazam. Apple Music, Spotify and other apps are read directly.</td>
+<td width="50%"><img src="docs/card-automate.png" alt="A terminal fetching what's playing as JSON, beside Shortcuts, knobs and scripts"><br>Shortcuts, knobs and buttons on <a href="https://twistcommando.com">Twist Commando</a> and Action Hero, and a local API for your own scripts.</td>
 </tr>
 </table>
 
@@ -19,20 +21,9 @@ _Free and open source (MIT) · macOS 15 or later · Apple silicon and Intel · N
 
 **[Download ThUNER](https://idallas.com/software/thuner/)** · [Setup guide](https://idallas.com/software/thuner/guide) · [Integrations](https://idallas.com/software/thuner/integrations) · [Feedback](https://github.com/idallas/thuner/issues)
 
-## The tools
-
-![Where the music comes from (a turntable, the room, Apple Music, Spotify, websites, other apps and AirPlay) and where ThUNER sends it (the menu bar, a Tuneshine, any screen, Last.fm and ListenBrainz, another Mac's speakers, your automations)](docs/diagram.png)
-
-- **Digital cover art.** The cover of whatever's playing on a [Tuneshine](https://tuneshine.rocks), in any browser on your network, in the menu bar, a floating window, a widget and banners.
-- **Multi-scrobbler.** Last.fm, ListenBrainz, Koito, Maloja and multi-scrobbler, together or source by source, and records count too.
-- **Listening history.** Every play from every source in one list, scrobbled or not, exported as text or a spreadsheet with Apple Music and Spotify links.
-- **Low-latency streaming.** Your turntable played by a Mac in another room, uncompressed, a few milliseconds behind on Ethernet, with an optional password.
-- **Built-in Shazam.** A record, the radio or a speaker in the room, identified from the Mac's input or microphone. Apple Music, Spotify, websites (through [Web Scrobbler](https://web-scrobbler.com)), other apps and AirPlay are read directly.
-- **Automatable.** Shortcuts actions, a local HTTP API with live events, knobs on [Twist Commando](https://twistcommando.com) and Action Hero, and every setting over SSH.
-
 <img src="docs/panel.png" width="330" align="right" alt="ThUNER's menu bar panel: a Mike D record playing on the Mac mini">
 
-### In the menu bar
+## In the menu bar
 
 One click shows what's playing, where it's playing, and what ThUNER is doing about it:
 
@@ -46,7 +37,9 @@ It keeps itself up to date.
 
 <br clear="right">
 
-### And there's even more…
+## Make it yours
+
+Where the music comes from, where it goes, and the rules in between are yours to set.
 
 - **Scrobbling, source by source.** Switch each source on or off: Apple Music, Spotify, a website, the turntable, each AirPlay sender on its own. Send each to its own mix of Last.fm and ListenBrainz servers. A play Last.fm already has, from another app or Mac, isn't sent twice.
 - **Two Macs, one record.** The desk Mac can defer to the stereo Mac: it keeps its mic off and shows what's playing there. Each play goes to every service set up on either Mac, once.
@@ -54,7 +47,7 @@ It keeps itself up to date.
 - **Any automation.** What's playing as JSON and as live events, and every control over your network, with a token. Scripts on the Mac itself need none. See [the control API](#the-control-api).
 - **When it gets it wrong.** The Activity window says what ThUNER heard, what it matched, what it sent where, and what it's waiting for. Another Mac's log can be read from this one.
 
-### How it listens
+## How it listens
 
 It identifies a line-in, a microphone or the Mac's own audio with ShazamKit, and waits for two results that agree before changing anything. It stays quiet below an adjustable silence threshold, and checks each confirmed track again near its predicted end. While Apple Music, Spotify or another app says what's playing, the mic stays off.
 
