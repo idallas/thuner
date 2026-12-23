@@ -43,7 +43,7 @@ Where the music comes from, where it goes, and the rules in between are yours to
 
 - **Scrobbling, source by source.** Switch each source on or off: Apple Music, Spotify, a website, the turntable, each AirPlay sender on its own. Send each to its own mix of Last.fm and ListenBrainz servers. A play Last.fm already has, from another app or Mac, isn't sent twice.
 - **Two Macs, one record.** The desk Mac can defer to the stereo Mac: it keeps its mic off and shows what's playing there. Each play goes to every service set up on either Mac, once.
-- **Streaming to another room.** One ThUNER shares its input and another plays it: uncompressed, a few milliseconds of delay on Ethernet, resilient on Wi-Fi, optionally encrypted.
+- **Streaming to another room.** One ThUNER shares its input and another plays it: uncompressed, a few milliseconds of delay on Ethernet, resilient on Wi-Fi, optionally encrypted. How it works: [docs/streaming.md](docs/streaming.md).
 - **Any automation.** What's playing as JSON and as live events, and every control over your network, with a token. Scripts on the Mac itself need none. See [the control API](#the-control-api).
 - **When it gets it wrong.** The Activity window says what ThUNER heard, what it matched, what it sent where, and what it's waiting for. Another Mac's log can be read from this one.
 
