@@ -1,6 +1,8 @@
 # ThUNER
 
-_The h is silent._ A Mac menu bar app that knows what's playing, and does something useful with it:
+_The h is silent._ A free and open source listening toolkit for your Mac, to connect more with your music. Your record's cover on a screen, every play counted, the turntable in the kitchen, your own scripts. It started as a fix for one turntable and kept growing.
+
+Wherever you listen:
 
 <table>
 <tr>
@@ -13,18 +15,20 @@ _The h is silent._ A Mac menu bar app that knows what's playing, and does someth
 </tr>
 </table>
 
-_No Tuneshine required · macOS 15 or later · Apple silicon and Intel · free and open source_
+_Free and open source (MIT) · macOS 15 or later · Apple silicon and Intel · No Tuneshine required_
 
 **[Download ThUNER](https://idallas.com/software/thuner/)** · [Setup guide](https://idallas.com/software/thuner/guide) · [Integrations](https://idallas.com/software/thuner/integrations) · [Feedback](https://github.com/idallas/thuner/issues)
 
-## What it does
+## The tools
 
 ![Where the music comes from (a turntable, the room, Apple Music, Spotify, websites, other apps and AirPlay) and where ThUNER sends it (the menu bar, a Tuneshine, any screen, Last.fm and ListenBrainz, another Mac's speakers, your automations)](docs/diagram.png)
 
-- **The cover, everywhere.** The menu bar, a floating cover, a widget, banners, and any screen on your network.
-- **Any app, and AirPlay.** YouTube Music, VLC, radio over AirPlay: anything in Control Center's Now Playing. Websites through the [Web Scrobbler](https://web-scrobbler.com) extension.
-- **Scrobbling, your way.** Last.fm and self-hosted ListenBrainz services (ListenBrainz, Maloja, Koito, multi-scrobbler), set source by source.
-- **Knobs, Shortcuts and scripts.** [Twist Commando](https://twistcommando.com), Action Hero, Shortcuts actions and a control API.
+- **Digital cover art.** The cover of whatever's playing on a [Tuneshine](https://tuneshine.rocks), in any browser on your network, in the menu bar, a floating window, a widget and banners.
+- **Multi-scrobbler.** Last.fm, ListenBrainz, Koito, Maloja and multi-scrobbler, together or source by source, and records count too.
+- **Listening history.** Every play from every source in one list, scrobbled or not, exported as text or a spreadsheet with Apple Music and Spotify links.
+- **Low-latency streaming.** Your turntable played by a Mac in another room, uncompressed, a few milliseconds behind on Ethernet, with an optional password.
+- **Built-in Shazam.** A record, the radio or a speaker in the room, identified from the Mac's input or microphone. Apple Music, Spotify, websites (through [Web Scrobbler](https://web-scrobbler.com)), other apps and AirPlay are read directly.
+- **Automatable.** Shortcuts actions, a local HTTP API with live events, knobs on [Twist Commando](https://twistcommando.com) and Action Hero, and every setting over SSH.
 
 <img src="docs/panel.png" width="330" align="right" alt="ThUNER's menu bar panel: a Mike D record playing on the Mac mini">
 
@@ -122,6 +126,16 @@ Changing anything needs the token from Settings → Controls, except from script
 ## Feedback
 
 Problems, questions and ideas go in [GitHub Issues](https://github.com/idallas/thuner/issues). Say which ThUNER and macOS versions you have; ⋯ → About ThUNER shows ThUNER's.
+
+## Built in the open
+
+ThUNER began as a Shortcut that ran Shazam every 30 seconds and pushed the cover to a Tuneshine. It grew one itch at a time: scrobbling, a second Mac, streaming the turntable to the kitchen.
+
+- **Runs headless.** Every setting works over SSH with `defaults write`, so a Mac mini with no screen can sit by the turntable.
+- **Scriptable all the way down.** Every control is on the local HTTP API above, with live events.
+- **Your scrobbles, your server.** Any ListenBrainz-compatible service works: ListenBrainz, Maloja, Koito, multi-scrobbler.
+
+Found a bug, or want it to do something new? Open an issue, or better, a pull request.
 
 ## Contributing
 
