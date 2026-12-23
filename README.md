@@ -48,7 +48,7 @@ Where the music comes from, where it goes, and the rules in between are yours to
 - **Any automation.** What's playing as JSON and as live events, and every control over your network, with a token. Scripts on the Mac itself need none. [The control API](#the-control-api)
 - **When it gets it wrong.** The Activity window says what ThUNER heard, what it matched, what it sent where, and what it's waiting for. Another Mac's log can be read from this one. [Troubleshooting](https://idallas.com/software/thuner/guide#troubleshooting)
 
-## Built in the open
+## Flexible and Open
 
 ThUNER began as a Shortcut that ran Shazam every 30 seconds and pushed the cover to a Tuneshine. It grew one itch at a time: scrobbling, a second Mac, streaming the turntable to the kitchen.
 
