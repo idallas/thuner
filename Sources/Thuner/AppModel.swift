@@ -206,7 +206,7 @@ final class AppModel {
             .union(notificationSources.on).union([PlayHistory.Source.shazam.rawValue]))
     }
     /// The source of what's shown, as the history names it, for a notification.
-    private var shownSource: (kind: PlayHistory.Source, name: String)? {
+    var shownSource: (kind: PlayHistory.Source, name: String)? {
         if peerHasControl, let remote { return (.anotherMac, remote.host) }
         if let player = activePlayer {
             let kind: PlayHistory.Source = switch player.source {
@@ -1567,6 +1567,8 @@ final class AppModel {
         applyFloatingCover()
         if Demo.isOn {
             stageDemo()
+            // Only on this Mac (loopback and notifications), under the demo's own app id: for trying consumers.
+            if twistCommandoEnabled { applug.start() }
             return
         }
         Task { await refreshLastFMStatus() }
@@ -2295,6 +2297,12 @@ final class AppModel {
     private func makeApplug() -> ApplugProvider {
         controls.refresh()
         let states = controls.states
+        func media(_ state: ControlSurface.State?) -> Media? {
+            guard let m = state?.media else { return nil }
+            return Media(title: m.title, artist: m.artist, album: m.album, source: m.source,
+                         artworkURL: m.artworkURL?.absoluteString, playing: m.playing,
+                         duration: m.duration, position: m.position(at: Date()))
+        }
         let provider = ApplugProvider(name: "ThUNER", controls: controls.definitions.map { definition in
             let state = states[definition.id]
             let kind: Control.Kind = if definition.meterChannels != nil { .meter } else {
@@ -2306,7 +2314,8 @@ final class AppModel {
             }
             return Control(id: definition.id, name: definition.name, kind: kind,
                            value: kind == .meter ? nil : state?.value, text: state?.text, on: state?.on,
-                           group: definition.group, channels: definition.meterChannels, readOnly: definition.readOnly)
+                           group: definition.group, channels: definition.meterChannels, readOnly: definition.readOnly,
+                           media: media(state))
         })
         provider.onWatchedMetersChange = { [weak self] meters in
             self?.logger.notice("Meters wanted: \(meters.sorted().joined(separator: ", "))")
@@ -2318,7 +2327,7 @@ final class AppModel {
         provider.onPress = { [weak self] press in
             if press.down { self?.controls.press(press.id) }
         }
-        provider.onConsumersChange = { [weak self] consumers in
+        provider.onConsumersChange = { [weak self, weak provider] consumers in
             guard let self else { return }
             let twist = consumers.first { $0.app.hasPrefix("com.twistcommando.") }
             let wasTwist = twistCommandoVersion != nil
@@ -2329,12 +2338,16 @@ final class AppModel {
                 note("\(name) is using ThUNER's controls")
             }
             controlConsumers = names
+            // The position in `nowPlaying`'s media was right when it was set; a consumer that just connected got
+            // that old one, so send it again as of now.
+            provider?.setMedia("nowPlaying", media(controls.states["nowPlaying"]))
         }
         controls.observers.append { [weak provider] id, state in
             guard let provider else { return }
             if provider.controls.first(where: { $0.id == id })?.kind == .meter { return }
             provider.set(id, value: state.value, text: state.text, on: state.on)
             if state.text == nil { provider.clearText(id) }
+            if id == "nowPlaying" { provider.setMedia(id, media(state)) }
         }
         return provider
     }
@@ -2371,6 +2384,16 @@ final class AppModel {
         let work = DispatchWorkItem { Task { try? await display.setBrightness(percent) } }
         brightnessWrite = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// The shown track for `nowPlaying`'s media: playing while a source is (a player, Shazam, the Mac this one
+    /// defers to), paused while its cover just stays up.
+    func shownMedia(_ track: Track) -> ControlSurface.Media {
+        let source = shownSource
+        let startedAt = scrobbles.play.flatMap { $0.track.isSameSong(as: track) ? $0.startedAt : nil }
+        let art = track.artworkURL.flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
+        return ControlSurface.Media(title: track.title, artist: track.artist, album: track.album, source: source?.name,
+                                    artworkURL: art, playing: source != nil, duration: track.duration, startedAt: startedAt)
     }
 
     /// How far through the current track (0–1), when its start and length are known.

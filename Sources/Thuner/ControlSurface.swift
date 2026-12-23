@@ -30,6 +30,27 @@ final class ControlSurface {
         var value: Double?
         var text: String?
         var on: Bool?
+        /// `nowPlaying`'s: the track itself, for apps that show it (Applug's `media`).
+        var media: Media?
+    }
+
+    /// What's playing, for `nowPlaying`. `startedAt` rather than a position, so it only changes when the track,
+    /// its start or playing/paused does; adapters work out the position when they send it.
+    struct Media: Equatable, Sendable {
+        var title: String
+        var artist: String
+        var album: String?
+        /// Where it's playing, as the history names it: "Spotify", "Shazam", another Mac's name.
+        var source: String?
+        var artworkURL: URL?
+        var playing: Bool
+        var duration: TimeInterval?
+        var startedAt: Date?
+
+        func position(at now: Date) -> TimeInterval? {
+            guard playing, let startedAt else { return nil }
+            return max(now.timeIntervalSince(startedAt), 0)
+        }
     }
 
     let definitions: [Definition] = [
@@ -139,7 +160,7 @@ final class ControlSurface {
         if let track = model.shownTrack {
             // Rounded, so the ring moves a few times a minute rather than on every tick.
             let progress = model.nowPlayingProgress(at: now).map { (min($0, 1) * 100).rounded() / 100 } ?? 0
-            update("nowPlaying", State(value: progress, text: track.displayName))
+            update("nowPlaying", State(value: progress, text: track.displayName, media: model.shownMedia(track)))
         } else {
             update("nowPlaying", State(value: 0, text: model.pausedManually ? "Paused" : "Nothing playing"))
         }

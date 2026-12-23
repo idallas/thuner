@@ -1,13 +1,13 @@
 {
-  "originHash" : "1eaad094e4351696589deb68d85fe00411e79768580804645ef4281e0e3906e7",
+  "originHash" : "3d4f742259c43881452a9954284c5d0b6c12ba723a1ee771be8dc2fb08e26db7",
   "pins" : [
     {
       "identity" : "applug",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/idallas/applug",
       "state" : {
-        "revision" : "49541fda3f10733536a28fc841c06f08455bf32c",
-        "version" : "0.2.0"
+        "revision" : "ef6c9f47044a8d0512dd77e97fada0ebb91a5ea8",
+        "version" : "0.3.0"
       }
     },
     {
