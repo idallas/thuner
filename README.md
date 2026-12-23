@@ -1,6 +1,6 @@
 # ThUNER
 
-_The h is silent._ A free and open source listening toolkit for your Mac, to connect more with your music.
+_Free listening toolkit for macOS. The h is silent._
 
 <table>
 <tr>
@@ -17,9 +17,11 @@ _The h is silent._ A free and open source listening toolkit for your Mac, to con
 </tr>
 </table>
 
-_Free and open source (MIT) · macOS 15 or later · Apple silicon and Intel · No Tuneshine required_
+_Free and open source (MIT) · macOS 15 or later · Apple silicon and Intel · No Tuneshine required · Bugs, ideas and pull requests welcome in [Issues](https://github.com/idallas/thuner/issues)_
 
-**[Download ThUNER](https://idallas.com/software/thuner/)** · [Setup guide](https://idallas.com/software/thuner/guide) · [Integrations](https://idallas.com/software/thuner/integrations) · [Feedback](https://github.com/idallas/thuner/issues)
+**[Download ThUNER](https://idallas.com/software/thuner/)** · [Setup guide](https://idallas.com/software/thuner/guide) · [Integrations](https://idallas.com/software/thuner/integrations)
+
+The [setup guide](https://idallas.com/software/thuner/guide) explains every setting, and [integrations](https://idallas.com/software/thuner/integrations) covers Twist Commando, Shortcuts, scrobbling services and automation tools.
 
 <img src="docs/panel.png" width="330" align="right" alt="ThUNER's menu bar panel: a Mike D record playing on the Mac mini">
 
@@ -41,15 +43,31 @@ It keeps itself up to date.
 
 Where the music comes from, where it goes, and the rules in between are yours to set.
 
-- **Scrobbling, source by source.** Switch each source on or off: Apple Music, Spotify, a website, the turntable, each AirPlay sender on its own. Send each to its own mix of Last.fm and ListenBrainz servers. A play Last.fm already has, from another app or Mac, isn't sent twice.
-- **Two Macs, one record.** The desk Mac can defer to the stereo Mac: it keeps its mic off and shows what's playing there. Each play goes to every service set up on either Mac, once.
-- **Streaming to another room.** One ThUNER shares its input and another plays it: uncompressed, a few milliseconds of delay on Ethernet, resilient on Wi-Fi, optionally encrypted. How it works: [docs/streaming.md](docs/streaming.md).
-- **Any automation.** What's playing as JSON and as live events, and every control over your network, with a token. Scripts on the Mac itself need none. See [the control API](#the-control-api).
-- **When it gets it wrong.** The Activity window says what ThUNER heard, what it matched, what it sent where, and what it's waiting for. Another Mac's log can be read from this one.
+- **Scrobbling, source by source.** Switch each source on or off: Apple Music, Spotify, a website, the turntable, each AirPlay sender on its own. Send each to its own mix of Last.fm and ListenBrainz servers. A play Last.fm already has, from another app or Mac, isn't sent twice. [Scrobbling in the guide](https://idallas.com/software/thuner/guide#scrobbling)
+- **Two Macs, one record.** The desk Mac can defer to the stereo Mac: it keeps its mic off and shows what's playing there. Each play goes to every service set up on either Mac, once. [Two Macs in the guide](https://idallas.com/software/thuner/guide#two-macs)
+- **Any automation.** What's playing as JSON and as live events, and every control over your network, with a token. Scripts on the Mac itself need none. [The control API](#the-control-api)
+- **When it gets it wrong.** The Activity window says what ThUNER heard, what it matched, what it sent where, and what it's waiting for. Another Mac's log can be read from this one. [Troubleshooting](https://idallas.com/software/thuner/guide#troubleshooting)
 
-## How it listens
+## Built in the open
+
+ThUNER began as a Shortcut that ran Shazam every 30 seconds and pushed the cover to a Tuneshine. It grew one itch at a time: scrobbling, a second Mac, streaming the turntable to the kitchen.
+
+- **Free and open source.** MIT licensed: the Swift source, the release scripts, and the notes on why it works the way it does.
+- **Designed for headless.** Every setting works over SSH with `defaults write`, so a Mac mini with no screen can sit by the turntable.
+- **Scriptable and automatable.** Every control is on a local HTTP API with live events, and what's playing is a `curl` away.
+- **Your history, however you like.** A local history, plus any ListenBrainz-compatible service: ListenBrainz, Maloja, Koito. Even all of them!
+
+Found a bug, or want it to do something new? [Open an issue](https://github.com/idallas/thuner/issues), or better, a pull request.
+
+## Why the name?
+
+An old nickname, after the surname Bethune, and it's a tuner. Say it "tuner": the h is silent.
+
+## How it works
 
 It identifies a line-in, a microphone or the Mac's own audio with ShazamKit, and waits for two results that agree before changing anything. It stays quiet below an adjustable silence threshold, and checks each confirmed track again near its predicted end. While Apple Music, Spotify or another app says what's playing, the mic stays off.
+
+Streaming to another room is uncompressed audio over UDP with a buffer that adapts to the network: [how the audio streaming works](docs/streaming.md), down to the packets.
 
 ## Requirements
 
@@ -100,7 +118,7 @@ An ad-hoc build runs fine, and Apple Music and Spotify, the Tuneshine, scrobblin
   - the HTTP server and web display
   - the SwiftUI and AppKit interface
 - `Scripts`: build, release (notarize, Sparkle appcast) and website deploy. The website itself lives in a separate repo.
-- `docs`: images for this README (the same as the website's).
+- `docs`: [how the audio streaming works](docs/streaming.md), and the images for this README (the same as the website's).
 
 [`CLAUDE.md`](CLAUDE.md) has the detailed design notes: the Tuneshine API quirks, scrobbling rules and the control API.
 
@@ -119,16 +137,6 @@ Changing anything needs the token from Settings → Controls, except from script
 ## Feedback
 
 Problems, questions and ideas go in [GitHub Issues](https://github.com/idallas/thuner/issues). Say which ThUNER and macOS versions you have; ⋯ → About ThUNER shows ThUNER's.
-
-## Built in the open
-
-ThUNER began as a Shortcut that ran Shazam every 30 seconds and pushed the cover to a Tuneshine. It grew one itch at a time: scrobbling, a second Mac, streaming the turntable to the kitchen.
-
-- **Runs headless.** Every setting works over SSH with `defaults write`, so a Mac mini with no screen can sit by the turntable.
-- **Scriptable all the way down.** Every control is on the local HTTP API above, with live events.
-- **Your scrobbles, your server.** Any ListenBrainz-compatible service works: ListenBrainz, Maloja, Koito, multi-scrobbler.
-
-Found a bug, or want it to do something new? Open an issue, or better, a pull request.
 
 ## Contributing
 
